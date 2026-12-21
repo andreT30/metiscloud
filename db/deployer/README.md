@@ -25,6 +25,8 @@ Supported modes:
 - UNINSTALL permanently removes an installed environment after explicit confirmation.
 
 Use [Upgrade](../../docs/upgrade.md) for CLI and browser update instructions.
+The current bundle requires **APEX 26.2.2 or later**. Use this installer with the
+supplied bundle and check platform compatibility before applying it.
 Use [Recovery and removal](../../docs/recovery-and-removal.md) for the destructive
 modes. Do not use either as an upgrade rollback.
 

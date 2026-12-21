@@ -43,7 +43,14 @@ These workspaces require application administration rights.
 | --- | --- |
 | App Config / Application Configuration | Setup, application settings, user access, workloads, email, schedules and load monitoring, along with subscription and reference information. |
 | Operations overview | Application activity, errors, performance, feature controls, automation history and feedback. |
-| Bot Parameters / Chatbot Administration | Shared assistant configuration: Parameters, Dataset Configuration, Column Indexer, Rules Tester and Vector Store. |
+| Bot Configuration / Chatbot Administration | Shared assistant configuration: Parameters, Dataset Configuration, Column Indexer, Rules Tester and Vector Store. |
+| Forecasts and insights | Discover reporting targets, set up forecasts, inspect background work and manage recurring activation. |
+| Credentials Management | Create or register OCI signing credentials and test credential rotations. |
+| OCI connections | Register external OC1/OC19 tenancies, test capabilities and enable collection. |
+| FOCUS report sources | Declare billing-feed coverage, verify listing/reading and enable approved feeds. |
+| Regression Tests | Run saved question conversations repeatedly, compare model outputs and inspect assertions. |
+| MCP Settings | Set gateway policy, inspect inherited bot settings and reapprove published datasets. |
+| MCP Status | Inspect recorded gateway requests, execution outcomes, provider usage and diagnostic evidence. |
 | Bot Logs | Inspect recorded Native and Generic assistant runs, outcomes and detailed diagnostic evidence. Logs can contain sensitive context and results. |
 | Bot Insights / Cost / Bot Operations | Assistant quality and feedback, token/cost metrics and page-help widget operational information. |
 | Import / Update App | Upload and inspect a supplied release, prepare the update manager, review the application plan, queue UPDATE and follow progress or resume eligible work. A new installation uses the standalone installer first. |
@@ -60,6 +67,10 @@ Use [Administration](administration.md) for routine operating tasks,
   has completed.
 - **User access** manages local access and individual workload assignments.
 - **Workloads** defines reporting scope and optional budgets.
+- **Forecasts and insights** manages forecast setup and recurring activation.
+- **Credentials Management**, **OCI connections** and **FOCUS report sources**
+  manage separately authenticated collection and billing coverage; see
+  [Connected OCI tenancies](oci-connections.md).
 - **Application settings** permits edits to existing, unprotected settings.
 - **Scheduler Jobs**, **Data Load Runs**, **Logs** and **Daily Loads** support
   scheduling and investigation of collected data.
@@ -75,9 +86,10 @@ Use [Administration](administration.md) for routine operating tasks,
 - **Rules Tester** checks how a question is routed without executing end-user SQL.
 - **Vector Store** manages approved files for reference search.
 
-The retained **Table Helper** shortcut has no standalone destination in the
-reviewed candidate. Use **Dataset Configuration → Source** for table metadata
-and **Advanced Diagnostics → Native Schema Probe** for schema investigation.
+Use **Dataset Configuration → Source** for table metadata and **Advanced
+Diagnostics → Native Schema Probe** for schema investigation. Use **Regression
+Tests** for saved conversational test suites, and [MCP administration](mcp.md)
+for external analytical access. MCP access does not grant application administration.
 
 ## When help does not resolve the problem
 

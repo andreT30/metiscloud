@@ -46,12 +46,18 @@ cost-history and evidence requests check access again; a saved recommendation
 does not grant access to its resource. Cloud Advisor has no local decision or
 resource-change controls.
 
-Cost Intelligence reads require an exact authorized account/currency and optional
-named workload. Unsupported resource filters or combined workload scopes return
+Cost Intelligence reads require an exact authorized account/currency or configured
+organization/currency scope, with a named workload where supported. Unsupported resource filters or combined workload scopes return
 unavailable instead of a broader result. Saved evidence, downloads and Home links
 do not bypass current access. Schema-owner model configuration and training are
 separate from ordinary application-user permissions. See
 [Cost Intelligence](cost-intelligence.md).
+
+Shared MCP uses separately verified OCI IAM-to-SSO identity links. This release's
+shared dataset access requires active Administrators or Contributors with full
+workload visibility; the `MCP_User` server role alone is insufficient. Neither
+that role nor an analytical client grants access to MCP Settings, MCP Status,
+credentials or application administration. See [MCP access](mcp.md).
 
 ## Add an Oracle APEX Accounts user
 

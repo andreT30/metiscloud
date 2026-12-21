@@ -826,6 +826,21 @@ initial_prerequisites_restore() {
 #!/usr/bin/env bash
 # INITIAL-only orchestration. Sourced by install_mc_bundle.sh after ZIP validation.
 
+initial_completed_job_cleanup() {
+  local script="$tmp/initial-job-cleanup.sql"
+  cat > "$script" <<SQL
+whenever sqlerror exit failure rollback
+set serveroutput on
+begin
+  mc_manager_release_pkg.cleanup_completed_jobs($initial_run_id);
+exception when others then
+  dbms_output.put_line('WARNING: completed deployment job cleanup deferred: '||substr(sqlerrm,1,1800));
+end;
+/
+SQL
+  run_script initial-job-cleanup "$script"
+}
+
 initial_archive_stage_name() {
   local run_id
   run_id="$(cut -d '|' -f 1 "$journal_directory/provenance")"
@@ -3192,6 +3207,37 @@ uninstall_run() {
   uninstall_event COMPLETED
   echo 'Uninstall completed. Shared database settings and unrelated environments were preserved.'
 }
+mc_apex_update_guard_sql() {
+cat <<'MC_APEX_UPDATE_GUARD'
+-- Shared by the CLI and the native UI adapter before deployment admission.
+procedure assert_apex_compatible(header_ varchar2) is
+  required_ varchar2(32767);
+  installed_ varchar2(32767);
+  version_pattern constant varchar2(100):='^[0-9]{1,5}([.][0-9]{1,5}){1,4}$';
+  function version_key(release_ varchar2) return number is
+    result_ number:=0;
+  begin
+    for i in 1..5 loop
+      result_:=result_*100000+nvl(to_number(regexp_substr(release_,'[0-9]+',1,i)),0);
+    end loop;
+    return result_;
+  end;
+begin
+  required_:=regexp_substr(header_,
+    'wwv_flow_imp[.]import_begin[[:space:]]*\([[:space:]]*p_version_yyyy_mm_dd[[:space:]]*=>[[:space:]]*''[0-9.]+''[[:space:]]*,[[:space:]]*p_release[[:space:]]*=>[[:space:]]*''([0-9.]+)''',1,1,'in',1);
+  if required_ is null or not regexp_like(required_,version_pattern) then
+    raise_application_error(-20867,'UPDATE blocked: cannot read the required Oracle APEX version from the release export.');
+  end if;
+  select version_no into installed_ from apex_release;
+  if installed_ is null or not regexp_like(installed_,version_pattern) then
+    raise_application_error(-20867,'UPDATE blocked: cannot determine the target Oracle APEX version. Required Oracle APEX '||required_||' or later.');
+  end if;
+  if version_key(installed_)<version_key(required_) then
+    raise_application_error(-20867,'UPDATE blocked: required Oracle APEX '||required_||' or later; target runs '||installed_||'. Upgrade the target APEX engine and retry with the same bundle.');
+  end if;
+end;
+MC_APEX_UPDATE_GUARD
+}
 mc_privilege_policy_sql() {
 cat <<'MC_PRIVILEGE_POLICY'
   -- Canonical anonymous declarations; embedded in integrity package and installer.
@@ -3586,6 +3632,11 @@ cat <<'MC_ARCHIVE_INSPECTOR'
   END;
 
 -- BEGIN ANONYMOUS ARTIFACT MANIFEST
+    function installation_dependency(p_source_type varchar2,p_target_type varchar2) return boolean is
+    begin
+      if p_source_type='PACKAGE BODY' and p_target_type in ('JOB','SCHEDULER JOB') then return false; end if;
+      return true;
+    end;
     procedure artifact_fail(p_text varchar2) is
     begin raise_application_error(-20864,'Artifact manifest: '||p_text); end;
     procedure exact_fields(p_doc json_object_t,p_fields varchar2) is ks json_key_list;
@@ -4284,7 +4335,12 @@ cat <<'MC_ARCHIVE_INSPECTOR'
         dep:=treat(dependencies.get(d) as json_object_t);
         if dep.has('key') and nvl(dep.get_string('kind'),'!') not in ('IMPLEMENTATION_BODY','STRUCTURAL_COMPONENT') then
           k:=dep.get_string('key'); candidate:=treat(entries.get(entry_index(k)) as json_object_t);
-          if candidate.get_string('lifecycle') is null then k:=candidate.get_string('implementation_of'); end if;
+          if candidate.get_string('lifecycle') is null then
+            k:=candidate.get_string('implementation_of');
+            candidate:=treat(entries.get(entry_index(k)) as json_object_t);
+          end if;
+          if not installation_dependency(p_item.get_object('identity').get_string('object_type'),
+            candidate.get_object('identity').get_string('object_type')) then continue; end if;
           if not finished.exists(k) then
             if not binding_index.exists(k) then return false; end if;
             owner:=treat(bindings.get(binding_index(k)) as json_object_t);
@@ -7651,6 +7707,16 @@ set load batch_rows 500
 set load batches_per_commit 10
 load $staging $work/manager.csv
 declare b blob;r raw(32767);id_ number;c json_object_t:=json_object_t();app_ number;ws_ number;role_ varchar2(30);count_ number;resuming_ boolean:=false;members_ mc_bundle_zip_pkg.t_members;incoming_ json_object_t;lineage_ varchar2(64);release_ varchar2(100);descriptor_ blob;p clob;j json_object_t;a json_array_t;e json_object_t;
+  locked_ boolean:=false;pending_ number;
+  procedure assert_no_pending is
+  begin
+    select min(request_id) into pending_ from mc_mgr_updates
+      where state not in ('STAGED','FINISHED')
+      and nvl(json_value(target_json,'$.preview_only'),'false')='false';
+    if pending_ is not null then
+      raise_application_error(-20867,'Release request '||pending_||' is still open. Apply, resume, or cancel it before staging another ZIP.');
+    end if;
+  end;
 begin
   select upper(trim(config_value)) into role_ from app_config where config_key='MC_SOURCE_ROLE';
   if nvl(role_,'!')<>'TARGET' then raise_application_error(-20867,'UPDATE is target-only.');end if;
@@ -7675,10 +7741,16 @@ begin
         and json_value(manager_json,'$.lineage_id')=lineage_
         and json_value(manager_json,'$.release_id')=release_
         and state not in ('STAGED','FINISHED');
-    if count_>1 then raise_application_error(-20867,'Multiple captured requests; select the existing operation in UI.');end if;
+    if count_>1 then raise_application_error(-20867,'Multiple captured CLI requests match this release. Review their status in Import / Update App and have the deployment operator resolve the duplicate requests.');end if;
     resuming_:=count_=1;
   end if;
-  if not resuming_ then mc_manager_updater_pkg.stage(b,c.to_clob,id_);end if;
+  if not resuming_ then
+    assert_no_pending;
+    mc_runtime_guard_pkg.acquire_maintenance;locked_:=true;
+    assert_no_pending;
+    mc_manager_updater_pkg.stage(b,c.to_clob,id_);
+    mc_runtime_guard_pkg.release_lock;locked_:=false;
+  end if;
   p:=mc_manager_updater_pkg.preview(id_);commit;j:=json_object_t.parse(p);
   dbms_output.put_line('MC_UPDATER_RESUME|'||case when resuming_ then 'Y' else 'N' end);
   dbms_output.put_line('MC_UPDATER_ID|'||id_);
@@ -7687,6 +7759,9 @@ begin
     if e.get_string('action')='BLOCK' then dbms_output.put_line('MC_MANAGER_BLOCK|'||e.get_string('label')||': '||e.get_string('reason'));
     elsif e.get_string('action')<>'SKIP' then dbms_output.put_line('MC_MANAGER_MEMBER|'||e.get_string('member'));end if;
   end loop;
+exception when others then
+  if locked_ then mc_runtime_guard_pkg.release_lock;end if;
+  raise;
 end;
 /
 drop table $staging purge;
@@ -7705,8 +7780,25 @@ SQL
   [[ "$updater_id" =~ ^[1-9][0-9]*$ ]] || return 1
 }
 
+mc_update_check_apex_engine() {
+  local header_hex script="$work/apex-engine-check.sql"
+  mc_update_extract apex/f1200.sql "$work/apex-engine-export.sql" || return 1
+  header_hex="$(od -An -v -t x1 -N 1800 "$work/apex-engine-export.sql" | tr -d '[:space:]')" || return 1
+  if [[ ! "$header_hex" =~ ^[0-9a-f]+$ ]] || (( ${#header_hex} > 3600 || ${#header_hex} % 2 != 0 )); then
+    echo 'ERROR: UPDATE blocked: cannot read the APEX export header.' >&2
+    return 1
+  fi
+  {
+    printf '%s\n' 'whenever sqlerror exit failure rollback' 'whenever oserror exit failure rollback' 'set define off' 'declare'
+    mc_apex_update_guard_sql
+    printf "begin assert_apex_compatible(utl_i18n.raw_to_char(hextoraw('%s'),'AL32UTF8'));end;\n/\nexit success rollback\n" "$header_hex"
+  } > "$script"
+  mc_update_sql 'APEX engine compatibility' "$script" "$work/apex-engine-check.out"
+}
+
 mc_permanent_prepare() {
   local member counts draft preview_dir="$work/manager-preview"
+  mc_update_check_apex_engine || return 1
   mkdir -m 700 "$preview_dir" "$work/manager-capsule" || return 1
   # First inspect only the frozen descriptor. Do not extract unchanged manager SQL.
   mc_update_extract manager/manifest.json "$preview_dir/manager/manifest.json" || return 1
@@ -7727,6 +7819,10 @@ mc_permanent_prepare() {
   printf '%s\n' manager/manifest.json manager/pre_install.sql manager/finish_install.sql manifest.json db/deploy/artifacts.json \
     db/preflight/required_system_privileges.txt db/preflight/required_privileges.txt db/ddl/05_contexts.sql > "$work/manager-members"
   sed -n 's/^MC_MANAGER_MEMBER|//p' "$work/manager-preview.out" >> "$work/manager-members"
+  # Older permanent preview deliberately knows nothing about this extension.
+  if grep -Fxq 'manager/updater-body.sql' "$work/archive-members"; then
+    printf '%s\n' manager/updater-body.sql >> "$work/manager-members"
+  fi
   sort -u "$work/manager-members" -o "$work/manager-members"
   while IFS= read -r member; do mc_update_extract "$member" "$work/manager-capsule/$member" || return 1; done < "$work/manager-members"
   (cd "$work/manager-capsule" && zip -q -D "$work/manager.zip" -@ < "$work/manager-members")
@@ -7969,13 +8065,15 @@ whenever sqlerror exit failure rollback
 whenever oserror exit failure rollback
 set echo off verify off feedback off heading off pagesize 0 linesize 32767 trimspool on
 set serveroutput on size unlimited
-declare p clob; j json_object_t; a json_array_t; x json_object_t; c json_object_t;
+declare p clob; j json_object_t; a json_array_t; x json_object_t; c json_object_t; timings json_object_t;
 begin
   select plan_clob into p from mc_delta_request where token='$token' and state='PLANNED';
   j:=json_object_t.parse(p);
   c:=j.get_object('counts');
   dbms_output.put_line('MC_DELTA_COUNTS|'||c.get_number('CREATE')||'|'||c.get_number('UPDATE')||'|'||c.get_number('REMOVE')||'|'||c.get_number('SKIP')||'|'||c.get_number('BLOCK'));
   dbms_output.put_line('MC_DELTA_APEX|'||j.get_object('apex').get_string('action'));
+  timings:=j.get_object('planning_timings');
+  if timings is not null then dbms_output.put_line('MC_DELTA_TIMINGS|'||timings.to_string);end if;
   if j.has('prerequisites') and j.get_object('prerequisites').get_string('status')<>'READY' then
     a:=j.get_object('prerequisites').get_array('missing');for i in 0..a.get_size-1 loop x:=treat(a.get(i) as json_object_t);dbms_output.put_line('MC_REQUIRED_GRANT|'||x.get_string('sql'));end loop;
   end if;
@@ -7995,6 +8093,7 @@ SQL
   plan_line="$(mc_update_receipt MC_DELTA_COUNTS "$work/plan.out")"
   [[ "$plan_line" =~ ^[0-9]+\|[0-9]+\|[0-9]+\|[0-9]+\|[0-9]+$ ]] || { echo 'ERROR: Missing registry plan.' >&2; return 1; }
   echo "Registry plan (create|update|remove|unchanged|blocked): $plan_line"
+  sed -n 's/^MC_DELTA_TIMINGS|/Planning timings (seconds): /p' "$work/plan.out"
   grep '^MC_DELTA_OBJECT|' "$work/plan.out" | sed 's/^MC_DELTA_OBJECT|/  /' || true
   if [[ "$plan_line" != *'|0' || "$(mc_update_receipt MC_DELTA_APEX "$work/plan.out")" == BLOCK ]]; then
     echo 'ERROR: Registry plan is blocked; no payload was transferred.' >&2; return 1
@@ -8120,10 +8219,25 @@ begin
   expected('CONSTRAINT','MC_CI_ANOM_REVIEW_PK','MC_CI_ANOMALY_REVIEWS');
   expected('CONSTRAINT','MC_CI_ANOM_REVIEW_RUN_UQ','MC_CI_ANOMALY_REVIEWS');
   expected('CONSTRAINT','MC_CI_ANOM_REVIEW_STATE_CK','MC_CI_ANOMALY_REVIEWS');
+  expected('CONSTRAINT','MC_CI_ATTEMPTS_NUMBER_UQ','MC_CI_ATTEMPTS');
+  expected('CONSTRAINT','MC_CI_ATTEMPTS_PK','MC_CI_ATTEMPTS');
+  expected('CONSTRAINT','MC_CI_ATTEMPTS_STATE_CK','MC_CI_ATTEMPTS');
+  expected('CONSTRAINT','MC_CI_CFG_EVAL_FITS_CK','MC_CI_CONFIG_EVALS');
+  expected('CONSTRAINT','MC_CI_CFG_EVAL_GRID_CK','MC_CI_CONFIG_EVALS');
+  expected('CONSTRAINT','MC_CI_CFG_EVAL_HORIZON_CK','MC_CI_CONFIG_EVALS');
+  expected('CONSTRAINT','MC_CI_CFG_EVAL_METRICS_CK','MC_CI_CONFIG_EVALS');
+  expected('CONSTRAINT','MC_CI_CFG_EVAL_ORIGIN_UQ','MC_CI_CONFIG_EVALS');
+  expected('CONSTRAINT','MC_CI_CFG_EVAL_RECOMMEND_CK','MC_CI_CONFIG_EVALS');
+  expected('CONSTRAINT','MC_CI_CFG_EVAL_SETTINGS_CK','MC_CI_CONFIG_EVALS');
+  expected('CONSTRAINT','MC_CI_CONFIG_EVALS_PK','MC_CI_CONFIG_EVALS');
   expected('CONSTRAINT','MC_CI_CONTRIBUTIONS_PK','MC_CI_CONTRIBUTIONS');
   expected('CONSTRAINT','MC_CI_CONTRIBUTIONS_PRESENCE_CK','MC_CI_CONTRIBUTIONS');
   expected('CONSTRAINT','MC_CI_CONTRIBUTIONS_ROWS_CK','MC_CI_CONTRIBUTIONS');
   expected('CONSTRAINT','MC_CI_CONTRIBUTIONS_TUPLE_CK','MC_CI_CONTRIBUTIONS');
+  expected('CONSTRAINT','MC_CI_COVERAGE_ACCOUNTS_COUNT_CK','MC_CI_COVERAGE_ACCOUNTS');
+  expected('CONSTRAINT','MC_CI_COVERAGE_ACCOUNTS_DAY_CK','MC_CI_COVERAGE_ACCOUNTS');
+  expected('CONSTRAINT','MC_CI_COVERAGE_ACCOUNTS_PK','MC_CI_COVERAGE_ACCOUNTS');
+  expected('CONSTRAINT','MC_CI_COVERAGE_ACCOUNTS_STATE_CK','MC_CI_COVERAGE_ACCOUNTS');
   expected('CONSTRAINT','MC_CI_COVERAGE_DAY_CK','MC_CI_COVERAGE');
   expected('CONSTRAINT','MC_CI_COVERAGE_PK','MC_CI_COVERAGE');
   expected('CONSTRAINT','MC_CI_COVERAGE_POST_CK','MC_CI_COVERAGE');
@@ -8138,6 +8252,10 @@ begin
   expected('CONSTRAINT','MC_CI_DET_POLICY_PK','MC_CI_DETECTION_POLICIES');
   expected('CONSTRAINT','MC_CI_DET_POLICY_ROUTE_CK','MC_CI_DETECTION_POLICIES');
   expected('CONSTRAINT','MC_CI_DET_POLICY_VALUES_CK','MC_CI_DETECTION_POLICIES');
+  expected('CONSTRAINT','MC_CI_DRAFTS_EXPECTED_CK','MC_CI_DRAFTS');
+  expected('CONSTRAINT','MC_CI_DRAFTS_PK','MC_CI_DRAFTS');
+  expected('CONSTRAINT','MC_CI_DRAFTS_POLICIES_CK','MC_CI_DRAFTS');
+  expected('CONSTRAINT','MC_CI_DRAFTS_STATE_CK','MC_CI_DRAFTS');
   expected('CONSTRAINT','MC_CI_EVALUATIONS_DATES_CK','MC_CI_EVALUATIONS');
   expected('CONSTRAINT','MC_CI_EVALUATIONS_HORIZON_CK','MC_CI_EVALUATIONS');
   expected('CONSTRAINT','MC_CI_EVALUATIONS_ORIGIN_UQ','MC_CI_EVALUATIONS');
@@ -8173,12 +8291,28 @@ begin
   expected('CONSTRAINT','MC_CI_OML_POL_METHOD_CK','MC_CI_OML_POLICIES');
   expected('CONSTRAINT','MC_CI_OML_POL_PK','MC_CI_OML_POLICIES');
   expected('CONSTRAINT','MC_CI_OML_POL_REV_CK','MC_CI_OML_POLICIES');
+  expected('CONSTRAINT','MC_CI_OPERATIONS_ACTION_CK','MC_CI_OPERATIONS');
+  expected('CONSTRAINT','MC_CI_OPERATIONS_KEY_UQ','MC_CI_OPERATIONS');
+  expected('CONSTRAINT','MC_CI_OPERATIONS_ORIGIN_CK','MC_CI_OPERATIONS');
+  expected('CONSTRAINT','MC_CI_OPERATIONS_PK','MC_CI_OPERATIONS');
+  expected('CONSTRAINT','MC_CI_OPERATIONS_REQUEST_CK','MC_CI_OPERATIONS');
+  expected('CONSTRAINT','MC_CI_OPERATIONS_RESPONSE_CK','MC_CI_OPERATIONS');
+  expected('CONSTRAINT','MC_CI_OPERATIONS_STATE_CK','MC_CI_OPERATIONS');
+  expected('CONSTRAINT','MC_CI_ORG_SRC_ACCOUNTS_PK','MC_CI_ORG_SOURCE_ACCOUNTS');
+  expected('CONSTRAINT','MC_CI_ORG_SRC_DATES_CK','MC_CI_ORG_SOURCE_STATE');
+  expected('CONSTRAINT','MC_CI_ORG_SRC_JSON_CK','MC_CI_ORG_SOURCE_STATE');
+  expected('CONSTRAINT','MC_CI_ORG_SRC_ONE_CK','MC_CI_ORG_SOURCE_STATE');
+  expected('CONSTRAINT','MC_CI_ORG_SRC_REVISION_CK','MC_CI_ORG_SOURCE_STATE');
+  expected('CONSTRAINT','MC_CI_ORG_SRC_STATE_PK','MC_CI_ORG_SOURCE_STATE');
   expected('CONSTRAINT','MC_CI_OUTBOX_ATTEMPTS_CK','MC_CI_OUTBOX');
   expected('CONSTRAINT','MC_CI_OUTBOX_DELIVERY_CK','MC_CI_OUTBOX');
   expected('CONSTRAINT','MC_CI_OUTBOX_DISABLED_CK','MC_CI_OUTBOX');
   expected('CONSTRAINT','MC_CI_OUTBOX_NAMES_CK','MC_CI_OUTBOX');
   expected('CONSTRAINT','MC_CI_OUTBOX_OPEN_UQ','MC_CI_OUTBOX');
   expected('CONSTRAINT','MC_CI_OUTBOX_PK','MC_CI_OUTBOX');
+  expected('CONSTRAINT','MC_CI_RECEIPTS_PAYLOAD_CK','MC_CI_STAGE_RECEIPTS');
+  expected('CONSTRAINT','MC_CI_RECEIPTS_STAGE_CK','MC_CI_STAGE_RECEIPTS');
+  expected('CONSTRAINT','MC_CI_RECEIPTS_STATE_CK','MC_CI_STAGE_RECEIPTS');
   expected('CONSTRAINT','MC_CI_RESULTS_BASIS_CK','MC_CI_RESULTS');
   expected('CONSTRAINT','MC_CI_RESULTS_COVERAGE_CK','MC_CI_RESULTS');
   expected('CONSTRAINT','MC_CI_RESULTS_DATES_CK','MC_CI_RESULTS');
@@ -8211,11 +8345,44 @@ begin
   expected('CONSTRAINT','MC_CI_SCOPES_PK','MC_CI_SCOPES');
   expected('CONSTRAINT','MC_CI_SCOPES_REV_CK','MC_CI_SCOPES');
   expected('CONSTRAINT','MC_CI_SCOPES_REV_UQ','MC_CI_SCOPES');
+  expected('CONSTRAINT','MC_CI_SCOPE_ACCOUNTS_PK','MC_CI_SCOPE_ACCOUNTS');
+  expected('CONSTRAINT','MC_CI_SCOPE_CONFIG_PK','MC_CI_SCOPE_CONFIG');
+  expected('CONSTRAINT','MC_CI_SC_CONFIG_ENABLED_CK','MC_CI_SCOPE_CONFIG');
+  expected('CONSTRAINT','MC_CI_SC_CONFIG_REVISION_CK','MC_CI_SCOPE_CONFIG');
+  expected('CONSTRAINT','MC_CI_SETTINGS_ID_CK','MC_CI_SETTINGS');
+  expected('CONSTRAINT','MC_CI_SETTINGS_JOURNAL_CK','MC_CI_SETTINGS');
+  expected('CONSTRAINT','MC_CI_SETTINGS_PK','MC_CI_SETTINGS');
+  expected('CONSTRAINT','MC_CI_SETTINGS_VERIFIED_CK','MC_CI_SETTINGS');
+  expected('CONSTRAINT','MC_CI_SETUP_RUNS_ACTION_CK','MC_CI_SETUP_RUNS');
+  expected('CONSTRAINT','MC_CI_SETUP_RUNS_ACTIVATION_CK','MC_CI_SETUP_RUNS');
+  expected('CONSTRAINT','MC_CI_SETUP_RUNS_COUNTS_CK','MC_CI_SETUP_RUNS');
+  expected('CONSTRAINT','MC_CI_SETUP_RUNS_DISCOVERY_CK','MC_CI_SETUP_RUNS');
+  expected('CONSTRAINT','MC_CI_SETUP_RUNS_ENABLE_CK','MC_CI_SETUP_RUNS');
+  expected('CONSTRAINT','MC_CI_SETUP_RUNS_MODE_CK','MC_CI_SETUP_RUNS');
+  expected('CONSTRAINT','MC_CI_SETUP_RUNS_PK','MC_CI_SETUP_RUNS');
+  expected('CONSTRAINT','MC_CI_SETUP_RUNS_REQUEST_CK','MC_CI_SETUP_RUNS');
+  expected('CONSTRAINT','MC_CI_SETUP_RUNS_REQUEST_UQ','MC_CI_SETUP_RUNS');
+  expected('CONSTRAINT','MC_CI_SETUP_RUNS_RESPONSE_CK','MC_CI_SETUP_RUNS');
+  expected('CONSTRAINT','MC_CI_SETUP_RUNS_STATE_CK','MC_CI_SETUP_RUNS');
+  expected('CONSTRAINT','MC_CI_SETUP_TARGETS_BINDING_CK','MC_CI_SETUP_TARGETS');
+  expected('CONSTRAINT','MC_CI_SETUP_TARGETS_OP_UQ','MC_CI_SETUP_TARGETS');
+  expected('CONSTRAINT','MC_CI_SETUP_TARGETS_PAIR_CK','MC_CI_SETUP_TARGETS');
+  expected('CONSTRAINT','MC_CI_SETUP_TARGETS_PAIR_UQ','MC_CI_SETUP_TARGETS');
+  expected('CONSTRAINT','MC_CI_SETUP_TARGETS_PK','MC_CI_SETUP_TARGETS');
+  expected('CONSTRAINT','MC_CI_SETUP_TARGETS_STATE_CK','MC_CI_SETUP_TARGETS');
+  expected('CONSTRAINT','MC_CI_STAGE_RECEIPTS_PK','MC_CI_STAGE_RECEIPTS');
   expected('FOREIGN KEY','MC_CI_ANOM_DAY_REVIEW_FK','MC_CI_ANOMALY_DAYS');
   expected('FOREIGN KEY','MC_CI_ANOM_REVIEW_METHOD_FK','MC_CI_ANOMALY_REVIEWS');
   expected('FOREIGN KEY','MC_CI_ANOM_REVIEW_RUN_FK','MC_CI_ANOMALY_REVIEWS');
+  expected('FOREIGN KEY','MC_CI_ATTEMPTS_OPERATION_FK','MC_CI_ATTEMPTS');
+  expected('FOREIGN KEY','MC_CI_CFG_EVAL_DRAFT_FK','MC_CI_CONFIG_EVALS');
+  expected('FOREIGN KEY','MC_CI_CFG_EVAL_METHOD_FK','MC_CI_CONFIG_EVALS');
+  expected('FOREIGN KEY','MC_CI_CFG_EVAL_OPERATION_FK','MC_CI_CONFIG_EVALS');
   expected('FOREIGN KEY','MC_CI_CONTRIBUTIONS_RESULT_FK','MC_CI_CONTRIBUTIONS');
   expected('FOREIGN KEY','MC_CI_CONTRIBUTIONS_RUN_FK','MC_CI_CONTRIBUTIONS');
+  expected('FOREIGN KEY','MC_CI_COVERAGE_ACCOUNTS_CERT_FK','MC_CI_COVERAGE_ACCOUNTS');
+  expected('FOREIGN KEY','MC_CI_COVERAGE_ACCOUNTS_GEN_FK','MC_CI_COVERAGE_ACCOUNTS');
+  expected('FOREIGN KEY','MC_CI_COVERAGE_ACCOUNTS_RUN_FK','MC_CI_COVERAGE_ACCOUNTS');
   expected('FOREIGN KEY','MC_CI_COVERAGE_CERT_FK','MC_CI_COVERAGE');
   expected('FOREIGN KEY','MC_CI_COVERAGE_GEN_FK','MC_CI_COVERAGE');
   expected('FOREIGN KEY','MC_CI_COVERAGE_RUN_FK','MC_CI_COVERAGE');
@@ -8225,6 +8392,8 @@ begin
   expected('FOREIGN KEY','MC_CI_DET_DAYS_PRED_FK','MC_CI_DETECTION_DAYS');
   expected('FOREIGN KEY','MC_CI_DET_DAYS_RUN_FK','MC_CI_DETECTION_DAYS');
   expected('FOREIGN KEY','MC_CI_DET_POLICY_SCOPE_FK','MC_CI_DETECTION_POLICIES');
+  expected('FOREIGN KEY','MC_CI_DRAFTS_RUN_FK','MC_CI_DRAFTS');
+  expected('FOREIGN KEY','MC_CI_DRAFTS_SCOPE_FK','MC_CI_DRAFTS');
   expected('FOREIGN KEY','MC_CI_EVALUATIONS_METHOD_FK','MC_CI_EVALUATIONS');
   expected('FOREIGN KEY','MC_CI_EXPOSURES_BASE_FK','MC_CI_EXPOSURES');
   expected('FOREIGN KEY','MC_CI_EXPOSURES_RUN_FK','MC_CI_EXPOSURES');
@@ -8240,6 +8409,10 @@ begin
   expected('FOREIGN KEY','MC_CI_OML_HOR_METHOD_FK','MC_CI_OML_HORIZONS');
   expected('FOREIGN KEY','MC_CI_OML_HOR_RUN_FK','MC_CI_OML_HORIZONS');
   expected('FOREIGN KEY','MC_CI_OML_POL_SCOPE_FK','MC_CI_OML_POLICIES');
+  expected('FOREIGN KEY','MC_CI_OPERATIONS_DRAFT_FK','MC_CI_OPERATIONS');
+  expected('FOREIGN KEY','MC_CI_OPERATIONS_SCOPE_FK','MC_CI_OPERATIONS');
+  expected('FOREIGN KEY','MC_CI_ORG_SRC_ACCOUNTS_FK','MC_CI_ORG_SOURCE_ACCOUNTS');
+  expected('FOREIGN KEY','MC_CI_ORG_SRC_COV_FK','MC_CI_ORG_SOURCE_STATE');
   expected('FOREIGN KEY','MC_CI_OUTBOX_BASELINE_FK','MC_CI_OUTBOX');
   expected('FOREIGN KEY','MC_CI_OUTBOX_INC_FK','MC_CI_OUTBOX');
   expected('FOREIGN KEY','MC_CI_OUTBOX_NOTIF_FK','MC_CI_OUTBOX');
@@ -8247,6 +8420,8 @@ begin
   expected('FOREIGN KEY','MC_CI_OUTBOX_REALM_FK','MC_CI_OUTBOX');
   expected('FOREIGN KEY','MC_CI_OUTBOX_SCOPE_FK','MC_CI_OUTBOX');
   expected('FOREIGN KEY','MC_CI_OUTBOX_SUBJECT_FK','MC_CI_OUTBOX');
+  expected('FOREIGN KEY','MC_CI_RECEIPTS_ATTEMPT_FK','MC_CI_STAGE_RECEIPTS');
+  expected('FOREIGN KEY','MC_CI_RECEIPTS_OPERATION_FK','MC_CI_STAGE_RECEIPTS');
   expected('FOREIGN KEY','MC_CI_RESULTS_METHOD_FK','MC_CI_RESULTS');
   expected('FOREIGN KEY','MC_CI_RESULTS_PRIOR_FK','MC_CI_RESULTS');
   expected('FOREIGN KEY','MC_CI_RESULTS_RUN_FK','MC_CI_RESULTS');
@@ -8258,12 +8433,24 @@ begin
   expected('FOREIGN KEY','MC_CI_SCENARIOS_RUN_FK','MC_CI_SCENARIOS');
   expected('FOREIGN KEY','MC_CI_SCOPES_MODEL_RUN_FK','MC_CI_SCOPES');
   expected('FOREIGN KEY','MC_CI_SCOPES_PUB_FK','MC_CI_SCOPES');
+  expected('FOREIGN KEY','MC_CI_SCOPE_ACCOUNTS_FK','MC_CI_SCOPE_ACCOUNTS');
+  expected('FOREIGN KEY','MC_CI_SC_CONFIG_SCOPE_FK','MC_CI_SCOPE_CONFIG');
+  expected('FOREIGN KEY','MC_CI_SETUP_RUNS_PARENT_FK','MC_CI_SETUP_RUNS');
+  expected('FOREIGN KEY','MC_CI_SETUP_TARGETS_OP_FK','MC_CI_SETUP_TARGETS');
+  expected('FOREIGN KEY','MC_CI_SETUP_TARGETS_RUN_FK','MC_CI_SETUP_TARGETS');
+  expected('FOREIGN KEY','MC_CI_SETUP_TARGETS_SCOPE_FK','MC_CI_SETUP_TARGETS');
   expected('INDEX','MC_CI_ANOM_DAY_PK','MC_CI_ANOMALY_DAYS');
   expected('INDEX','MC_CI_ANOM_REVIEW_BIND_UQ','MC_CI_ANOMALY_REVIEWS');
   expected('INDEX','MC_CI_ANOM_REVIEW_PK','MC_CI_ANOMALY_REVIEWS');
   expected('INDEX','MC_CI_ANOM_REVIEW_RUN_UQ','MC_CI_ANOMALY_REVIEWS');
+  expected('INDEX','MC_CI_ATTEMPTS_NUMBER_UQ','MC_CI_ATTEMPTS');
+  expected('INDEX','MC_CI_ATTEMPTS_PK','MC_CI_ATTEMPTS');
+  expected('INDEX','MC_CI_CFG_EVAL_DRAFT_IX','MC_CI_CONFIG_EVALS');
+  expected('INDEX','MC_CI_CFG_EVAL_ORIGIN_UQ','MC_CI_CONFIG_EVALS');
+  expected('INDEX','MC_CI_CONFIG_EVALS_PK','MC_CI_CONFIG_EVALS');
   expected('INDEX','MC_CI_CONTRIBUTIONS_PK','MC_CI_CONTRIBUTIONS');
   expected('INDEX','MC_CI_CONTRIBUTIONS_RESULT_IX','MC_CI_CONTRIBUTIONS');
+  expected('INDEX','MC_CI_COVERAGE_ACCOUNTS_PK','MC_CI_COVERAGE_ACCOUNTS');
   expected('INDEX','MC_CI_COVERAGE_CERT_IX','MC_CI_COVERAGE');
   expected('INDEX','MC_CI_COVERAGE_GEN_IX','MC_CI_COVERAGE');
   expected('INDEX','MC_CI_COVERAGE_PK','MC_CI_COVERAGE');
@@ -8271,6 +8458,8 @@ begin
   expected('INDEX','MC_CI_DET_DAYS_PK','MC_CI_DETECTION_DAYS');
   expected('INDEX','MC_CI_DET_DAYS_REV_UQ','MC_CI_DETECTION_DAYS');
   expected('INDEX','MC_CI_DET_POLICY_PK','MC_CI_DETECTION_POLICIES');
+  expected('INDEX','MC_CI_DRAFTS_PK','MC_CI_DRAFTS');
+  expected('INDEX','MC_CI_DRAFTS_SCOPE_IX','MC_CI_DRAFTS');
   expected('INDEX','MC_CI_EVALUATIONS_ORIGIN_UQ','MC_CI_EVALUATIONS');
   expected('INDEX','MC_CI_EVALUATIONS_PK','MC_CI_EVALUATIONS');
   expected('INDEX','MC_CI_EXPOSURES_PK','MC_CI_EXPOSURES');
@@ -8290,6 +8479,12 @@ begin
   expected('INDEX','MC_CI_OML_HOR_PK','MC_CI_OML_HORIZONS');
   expected('INDEX','MC_CI_OML_HOR_SCOPE_IX','MC_CI_OML_HORIZONS');
   expected('INDEX','MC_CI_OML_POL_PK','MC_CI_OML_POLICIES');
+  expected('INDEX','MC_CI_OPERATIONS_KEY_UQ','MC_CI_OPERATIONS');
+  expected('INDEX','MC_CI_OPERATIONS_PK','MC_CI_OPERATIONS');
+  expected('INDEX','MC_CI_OPERATIONS_QUEUE_IX','MC_CI_OPERATIONS');
+  expected('INDEX','MC_CI_OPERATIONS_SCOPE_IX','MC_CI_OPERATIONS');
+  expected('INDEX','MC_CI_ORG_SRC_ACCOUNTS_PK','MC_CI_ORG_SOURCE_ACCOUNTS');
+  expected('INDEX','MC_CI_ORG_SRC_STATE_PK','MC_CI_ORG_SOURCE_STATE');
   expected('INDEX','MC_CI_OUTBOX_OPEN_UQ','MC_CI_OUTBOX');
   expected('INDEX','MC_CI_OUTBOX_PK','MC_CI_OUTBOX');
   expected('INDEX','MC_CI_RESULTS_PK','MC_CI_RESULTS');
@@ -8301,7 +8496,30 @@ begin
   expected('INDEX','MC_CI_SCENARIOS_PK','MC_CI_SCENARIOS');
   expected('INDEX','MC_CI_SCOPES_PK','MC_CI_SCOPES');
   expected('INDEX','MC_CI_SCOPES_REV_UQ','MC_CI_SCOPES');
+  expected('INDEX','MC_CI_SCOPE_ACCOUNTS_ACCOUNT_IX','MC_CI_SCOPE_ACCOUNTS');
+  expected('INDEX','MC_CI_SCOPE_ACCOUNTS_PK','MC_CI_SCOPE_ACCOUNTS');
+  expected('INDEX','MC_CI_SCOPE_CONFIG_PK','MC_CI_SCOPE_CONFIG');
+  expected('INDEX','MC_CI_SETTINGS_PK','MC_CI_SETTINGS');
+  expected('INDEX','MC_CI_SETUP_RUNS_PK','MC_CI_SETUP_RUNS');
+  expected('INDEX','MC_CI_SETUP_RUNS_REQUEST_UQ','MC_CI_SETUP_RUNS');
+  expected('INDEX','MC_CI_SETUP_TARGETS_OP_UQ','MC_CI_SETUP_TARGETS');
+  expected('INDEX','MC_CI_SETUP_TARGETS_PAIR_UQ','MC_CI_SETUP_TARGETS');
+  expected('INDEX','MC_CI_SETUP_TARGETS_PK','MC_CI_SETUP_TARGETS');
+  expected('INDEX','MC_CI_SETUP_TARGETS_RUN_IX','MC_CI_SETUP_TARGETS');
+  expected('INDEX','MC_CI_STAGE_RECEIPTS_PK','MC_CI_STAGE_RECEIPTS');
+  expected('JOB','JOB_CI_CONFIG_DISPATCH',null);
   expected('JOB','JOB_COST_INTELLIGENCE',null);
+  expected('PACKAGE','HOME_AJAX_PKG',null);
+  expected('PACKAGE','MC_CI_ADMIN_PKG',null);
+  expected('PACKAGE','MC_CI_CONFIG_INSTALL_PKG',null);
+  expected('PACKAGE','MC_CI_CONTROL_PKG',null);
+  expected('PACKAGE','MC_CI_EVAL_PKG',null);
+  expected('PACKAGE','MC_CI_EXECUTION_PKG',null);
+  expected('PACKAGE','MC_CI_ORG_COVERAGE_PKG',null);
+  expected('PACKAGE','MC_CI_ORG_SCOPE_PKG',null);
+  expected('PACKAGE','MC_CI_SETUP_PKG',null);
+  expected('PACKAGE','MC_COST_COVERAGE_PKG',null);
+  expected('PACKAGE','MC_COST_COVERAGE_PROOF_PKG',null);
   expected('PACKAGE','MC_COST_INTEL_ANOMALY_PKG',null);
   expected('PACKAGE','MC_COST_INTEL_API_PKG',null);
   expected('PACKAGE','MC_COST_INTEL_CALC_PKG',null);
@@ -8312,6 +8530,17 @@ begin
   expected('PACKAGE','MC_COST_INTEL_MODEL_PKG',null);
   expected('PACKAGE','MC_COST_INTEL_OML_PKG',null);
   expected('PACKAGE','MC_COST_INTEL_WORKER_PKG',null);
+  expected('PACKAGE BODY','HOME_AJAX_PKG',null);
+  expected('PACKAGE BODY','MC_CI_ADMIN_PKG',null);
+  expected('PACKAGE BODY','MC_CI_CONFIG_INSTALL_PKG',null);
+  expected('PACKAGE BODY','MC_CI_CONTROL_PKG',null);
+  expected('PACKAGE BODY','MC_CI_EVAL_PKG',null);
+  expected('PACKAGE BODY','MC_CI_EXECUTION_PKG',null);
+  expected('PACKAGE BODY','MC_CI_ORG_COVERAGE_PKG',null);
+  expected('PACKAGE BODY','MC_CI_ORG_SCOPE_PKG',null);
+  expected('PACKAGE BODY','MC_CI_SETUP_PKG',null);
+  expected('PACKAGE BODY','MC_COST_COVERAGE_PKG',null);
+  expected('PACKAGE BODY','MC_COST_COVERAGE_PROOF_PKG',null);
   expected('PACKAGE BODY','MC_COST_INTEL_ANOMALY_PKG',null);
   expected('PACKAGE BODY','MC_COST_INTEL_API_PKG',null);
   expected('PACKAGE BODY','MC_COST_INTEL_CALC_PKG',null);
@@ -8325,11 +8554,15 @@ begin
   expected('TABLE','COST_USAGE_TIMESERIES_DAILY',null);
   expected('TABLE','MC_CI_ANOMALY_DAYS',null);
   expected('TABLE','MC_CI_ANOMALY_REVIEWS',null);
+  expected('TABLE','MC_CI_ATTEMPTS',null);
+  expected('TABLE','MC_CI_CONFIG_EVALS',null);
   expected('TABLE','MC_CI_CONTRIBUTIONS',null);
   expected('TABLE','MC_CI_COVERAGE',null);
+  expected('TABLE','MC_CI_COVERAGE_ACCOUNTS',null);
   expected('TABLE','MC_CI_DELIVERY_POLICIES',null);
   expected('TABLE','MC_CI_DETECTION_DAYS',null);
   expected('TABLE','MC_CI_DETECTION_POLICIES',null);
+  expected('TABLE','MC_CI_DRAFTS',null);
   expected('TABLE','MC_CI_EVALUATIONS',null);
   expected('TABLE','MC_CI_EXPOSURES',null);
   expected('TABLE','MC_CI_FACTS',null);
@@ -8340,11 +8573,20 @@ begin
   expected('TABLE','MC_CI_OML_BUILDS',null);
   expected('TABLE','MC_CI_OML_HORIZONS',null);
   expected('TABLE','MC_CI_OML_POLICIES',null);
+  expected('TABLE','MC_CI_OPERATIONS',null);
+  expected('TABLE','MC_CI_ORG_SOURCE_ACCOUNTS',null);
+  expected('TABLE','MC_CI_ORG_SOURCE_STATE',null);
   expected('TABLE','MC_CI_OUTBOX',null);
   expected('TABLE','MC_CI_RESULTS',null);
   expected('TABLE','MC_CI_RUNS',null);
   expected('TABLE','MC_CI_SCENARIOS',null);
   expected('TABLE','MC_CI_SCOPES',null);
+  expected('TABLE','MC_CI_SCOPE_ACCOUNTS',null);
+  expected('TABLE','MC_CI_SCOPE_CONFIG',null);
+  expected('TABLE','MC_CI_SETTINGS',null);
+  expected('TABLE','MC_CI_SETUP_RUNS',null);
+  expected('TABLE','MC_CI_SETUP_TARGETS',null);
+  expected('TABLE','MC_CI_STAGE_RECEIPTS',null);
   -- END GENERATED COST INTELLIGENCE INVENTORY
   if missing_=0 then report('COMPILATION','VALID','Canonical Cost Intelligence objects, keys, indexes and job definition are present.');
   else report('COMPILATION','INCOMPLETE',missing_||' canonical definitions require the matching bundle; compilation is not OML execution.');end if;
@@ -8672,6 +8914,7 @@ progress_start() {
     apex-import) title='Install the APEX application' ;;
     compile-validation) title='Check installed application components' ;;
     initial-access) title='Set up application administrator access' ;;
+    initial-job-cleanup) title='Remove completed deployment jobs' ;;
     *) title='Apply application changes' ;;
   esac
   case "$1" in
@@ -9129,7 +9372,21 @@ initial_access
 if [[ "$dry" == N ]]; then
   initial_verify_shared || fail 'Shared state verification failed'
   initial_bootstrap_enable
+  forecast_startup_sql="$tmp/forecast-startup.sql"
+  cat > "$forecast_startup_sql" <<'SQL'
+whenever sqlerror exit failure rollback
+set define off
+-- Optional only for pre-feature INITIAL releases; installed feature must succeed.
+declare n number;begin
+ select count(*) into n from user_objects where object_name='MC_CI_CONFIG_INSTALL_PKG' and object_type='PACKAGE';
+ if n=1 then execute immediate 'begin mc_ci_config_install_pkg.finish;end;';end if;
+end;
+/
+exit success
+SQL
+  run_sqlcl_capture "Forecast configuration service startup" "$connection" "$forecast_startup_sql" "final INITIAL service startup" "$tmp/forecast-startup.out" || exit $?
   initial_registry_receipts || fail 'Installed release verification failed; INITIAL cleanup is required'
+  initial_completed_job_cleanup
   initial_connection_backup_finish N || echo 'Installation succeeded; saved connection backup retained for manual removal.' >&2
   initial_event SUCCEEDED
   MC_INITIAL_ACTIVE=N

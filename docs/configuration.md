@@ -96,10 +96,11 @@ fails, nightly cost ingestion remains on hold. Inspect the failed step and use
 the supported retry after fixing its cause. A stale RUNNING record needs execution
 verification before reconciliation; see [Troubleshooting](troubleshooting.md).
 
-Cost Intelligence needs its own exact reporting scopes, method policies and
-eligible history after core reporting works. It does not receive demo account
-settings or start training during Setup. Follow [Cost Intelligence](cost-intelligence.md#prepare-and-operate-cost-intelligence)
-before enabling its scheduled job.
+After core reporting works, open **Application Configuration → Forecasts and insights**
+and choose **Set up forecasts**. The managed workflow discovers the installed
+account/currency or organization/currency targets. Review its confirmation and
+choose recurring activation explicitly; INITIAL and UPDATE do not start it.
+Follow [Cost Intelligence](cost-intelligence.md#prepare-and-operate-cost-intelligence).
 
 ## Verify the first load
 
@@ -276,6 +277,11 @@ The database Resource Principal supplies OCI credentials; IAM determines its
 permissions. Use a dynamic group scoped to the intended database and grant only
 the services/compartments needed. Network reachability and IAM are separate
 checks. Follow [Resource Principal and IAM](installation.md#resource-principal-and-iam).
+
+For separately authenticated commercial or OC19 tenancies, use **Credentials
+Management**, **OCI connections** and **FOCUS report sources**. Do not put a private
+key in application settings. The dedicated credential dialog is a separate,
+protected entry point. Follow [Connected OCI tenancies](oci-connections.md).
 
 Do not paste OCI keys, tokens, passwords or SQLcl connection data into application
 settings. A project identifier such as `OPENAI_PROJECT_ID` is private

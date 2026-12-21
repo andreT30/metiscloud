@@ -41,6 +41,22 @@ APEX account setup, SSO mapping, individual workload assignments and revocation.
 Test access using an ordinary user's session; an administrator seeing a page
 does not demonstrate that restricted-user access is correct.
 
+## External credentials and MCP
+
+Use the dedicated **Credentials Management** dialog, not ordinary configuration
+fields, for OCI signing keys. Protect the original private key, register only its
+public half in OCI, and review the remote user's least-privilege policy. Test a
+rotation before retiring its predecessor. Application-level disablement does not
+automatically revoke remote keys. See [Connected OCI tenancies](oci-connections.md).
+
+MCP adds a separate client/OAuth, IAM-mapped database login, verified user linkage
+and dataset-approval boundary. Keep generic SQL tools and database-owner
+credentials out of client access. Query enablement and the worker require explicit
+approval. LLM diagnostic records can include questions, schema context and SQL;
+the legacy `capture_raw` flag does not disable that separate capture. Review
+retention, current approvals and allowed/denied access before enabling queries.
+See [MCP administration](mcp.md).
+
 ## OCI Resource Principal
 
 OCI service calls use the database Resource Principal. Dynamic-group and IAM

@@ -30,6 +30,8 @@ installation, use [Upgrade](upgrade.md).
 | Task | Guide |
 | --- | --- |
 | Change target settings, AI or email | [Set up and configure MetisCloud](configuration.md) |
+| Connect another OCI tenancy or manage billing feeds | [Connected OCI tenancies](oci-connections.md) |
+| Configure optional shared analytical access | [MCP access and administration](mcp.md) |
 | Manage roles, groups and workload assignments | [Access control](access-control.md) |
 | Manage schedules, loads, workloads and email queues | [Administration](administration.md) |
 | Maintain assistant datasets, models and diagnostics | [Assistant administration](assistant-administration.md) |

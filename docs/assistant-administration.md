@@ -1,6 +1,6 @@
 # Assistant administration
 
-Use Chatbot Administration for parameters, approved semantic datasets, value
+Use Bot Configuration / Chatbot Administration for parameters, approved semantic datasets, value
 rules, router tests and reference files. These tools affect shared assistant
 behavior. Review one focused change at a time and test it before wider use.
 
@@ -45,8 +45,7 @@ It does not edit source-table data.
    and compare the draft with the approved definition.
 7. Approve only after review. Saving a draft does not approve it for runtime use.
 
-Use **Dataset Configuration → Source** to retrieve table metadata. The Table
-Helper shortcut in Parameters has no working destination in this candidate.
+Use **Dataset Configuration → Source** to retrieve table metadata.
 Use **Advanced Diagnostics → Native Schema Probe** when investigating schema
 metadata. Do not treat generated descriptions as verified business definitions.
 
@@ -87,6 +86,38 @@ Remove detaches the file but retains the OCI file. Delete permanently removes
 the underlying OCI file and its local record after backend confirmation.
 Read the selected file and scope before confirming. A failed operation needs
 configuration/permissions review, not repeated destructive requests.
+
+## Regression Tests
+
+Use **Regression Tests** to investigate conversation continuity or compare models
+against approved questions. Enter the dataset, choose the configured model or an
+approved region/model, and provide a baseline note identifying the intended data.
+The note does not freeze the database.
+
+Load or edit a JSON array of question strings. Optional expectations can check
+status, SQL presence, answer text, intent or path; a successful turn without an
+expectation is UNASSESSED, not PASS. **Save as suite** stores questions and
+expectations without starting a run. Reuse earlier run questions only after review.
+
+Choose 1–10 repetitions and **Start regression run**. Each repetition is a separate
+conversation; questions within it run in order. Review Judge model/settings
+separately from the conversation model. A run captures those choices; changing
+shared configuration can stop queued work. Model calls can incur charges.
+
+The initiating session must remain valid. Closing the page is allowed, but
+sign-out, expiry or revoked access can stop the worker. Inspect the saved run,
+Bot Logs and Scheduler before resubmitting uncertain work. Compare outputs and
+explicit assertions; a difference is not automatically a semantic failure.
+Payloads and complete turn JSON can contain sensitive questions, SQL and results.
+
+## Shared MCP
+
+MCP inherits the shared bot/provider and published semantic configuration. It has
+separate verified IAM identity bindings, dataset approvals and query enablement.
+A semantic publication or column-index change may require **Reapprove dataset**
+in **MCP Settings**. Inspect **MCP Status** for gateway evidence rather than treating
+browser Bot Logs as a complete external-client record. Follow [MCP access and
+administration](mcp.md) before enabling it.
 
 ## Bot Logs
 

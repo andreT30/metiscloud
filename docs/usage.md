@@ -42,6 +42,12 @@ CSV, PNG and PDF actions apply to their selected view. The extended Excel
 comparison includes totals and detail for its comparison frames; check those
 periods before comparing it with an on-screen chart.
 
+Subscriptions appear in a carousel. Use its arrows, swipe, or the arrow keys
+while it has focus; **Show all** displays a vertical list. Forecast cost defaults
+to the whole current month, combining settled costs with labelled estimates.
+This is separate from the credit projection date and Analysis's future-only
+Rest of month period.
+
 ![Home dashboard using approved demo data](media/home-demo.png)
 
 A failed or unavailable component is not a zero value. Reset filters and retry
@@ -111,11 +117,21 @@ hierarchy selections can represent different scopes.
 CSV/JSON downloads cover the filtered inventory through bounded batches.
 They contain operational identifiers and metadata, so store them privately.
 
-Analytics provides Estate overview, Cost and Topology. Start with a finding and
-open its evidence. Inventory and Analytics filters are independent. In Topology,
-choose direction/depth or Full detail and read the coverage notices. Traversal
-uses the loaded snapshot; missing edges with partial collection do not prove
-that resources are unrelated.
+Use **Save view** in Inventory to keep the current filters and columns in this
+browser. Applying or deleting a view changes the preset, not resources or access.
+Daily usage remains separated by billing unit; unlike units cannot be added.
+
+Analytics opens with **Overview & Cost**. Group estate resources by type, region
+or compartment and choose how many ranked groups to show. Select a billing
+currency for the latest complete 30-day service-cost comparison; **View service
+figures** provides the amounts behind the chart. Currency amounts stay separate.
+
+Switch to **Topology** for direct OCI relationships. **All compartments** diagrams
+show the authorized hierarchy; other diagrams support compartment and resource
+selection. Expand or collapse branches and inspect **Topology results** for the
+returned relationship rows. Inventory and Analytics filters are independent.
+Read collection coverage before treating a missing relationship as proof that
+resources are unrelated. Topology does not change OCI resources.
 
 Policies and Compartments show searchable hierarchy and details. **Load Policies**
 starts ingestion and requires administrator permission. It is not a display

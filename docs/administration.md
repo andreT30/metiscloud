@@ -45,8 +45,8 @@ The **Cloud Advisor refresh** job collects saved recommendations and evidence.
 It starts disabled and is supplied with a daily 05:00 schedule under the
 Scheduler's timezone. Before enabling it, confirm active OCI Cloud Advisor
 enrollment, the configured tenancy/home region, approved Optimizer read access
-and current inventory. The supplied collector supports commercial OCI regions;
-other realms require verified endpoint support. Page Refresh does not run the
+and current inventory. External OC1/OC19 connections use the selected capability
+tests and realm-aware endpoints; review their recorded coverage. Page Refresh does not run the
 collector. A failed collection retains the previous complete snapshot; inspect
 job history before retrying. Collection reads OCI data and never applies
 recommendations. See [Cloud Advisor](usage.md#cloud-advisor).
@@ -54,11 +54,17 @@ recommendations. See [Cloud Advisor](usage.md#cloud-advisor).
 Editing a PL/SQL block or stored-procedure action uses the job owner's privileges.
 Require DBA review. The UI does not create or drop jobs.
 
-The new **Cost Intelligence** job starts disabled. Configure its exact reporting
-scopes and method policies, check mining privileges and eligible history, and
-verify a bounded owner run before enabling recurring work. Its supplied action
-processes at most two configured scopes per run. Page Refresh reads saved results
-and never starts training. Follow [Cost Intelligence operations](cost-intelligence.md#prepare-and-operate-cost-intelligence).
+Manage forecast setup and recurring activation through **Forecasts and insights**.
+Its confirmation, readiness and scope checks cannot be bypassed through generic
+Scheduler actions. Page Refresh reads saved results and never starts training.
+Follow [Cost Intelligence operations](cost-intelligence.md#prepare-and-operate-cost-intelligence).
+
+**Nightly refresh** shows the latest recorded cycle in execution order, with
+separate root-tenancy, child-tenancy and external-connection steps. Expand attempts
+and open **Logs** for the selected attempt; a blocked step that never started has
+no run log. Investigate prerequisites and the first failing capability before
+retrying. Successful independent collection is not proof that the whole cycle
+completed. See [Connected OCI tenancies](oci-connections.md).
 
 In Data Load Runs, **Stop job** applies only to verified active Scheduler
 execution and requires a reason. It is graceful and does not undo committed

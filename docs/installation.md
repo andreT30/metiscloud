@@ -59,22 +59,28 @@ such as `<ADB_OCID>`, must also be replaced before use.
 
 ## Database compatibility
 
-Use an Autonomous Database capable of the bundle's SQL property graphs and
-native JSON objects, with managed APEX available. The supplied application requires
-compatibility with **APEX 26.1.5**; do not assume it imports into older versions. Record
+Use an Autonomous Database with the bundle's database capabilities and native
+JSON support, with managed APEX available. The supplied application requires
+**APEX 26.2.2 or later**; it must not be imported into an older engine. Record
 actual database, APEX and SQLcl versions in your private deployment record.
 Do not infer compatibility with other database or APEX versions from a successful
 connection alone.
 
 Database-wide automatic indexing and Resource Principal settings require DBA
 approval. Review the [standalone installer](../db/deployer/install_mc_bundle.sh),
-including property-graph and context privileges. Do not assume a restricted or
+including the required context and machine-learning privileges. Do not assume a restricted or
 free service tier meets these requirements.
 
 This release also requires native machine-learning privileges for the application
 owner: `CREATE MINING MODEL` and `EXECUTE ON SYS.DBMS_DATA_MINING`. INITIAL includes
 them in its prerequisite policy. Forecast readiness, target method configuration
 and recurring activation remain separate; see [Cost Intelligence](cost-intelligence.md).
+
+The initial Resource Principal setup remains the core deployment path. Optional
+external-tenancy connections use separately managed signing credentials, capability
+tests and network access. Follow [Connected OCI tenancies](oci-connections.md)
+after ordinary reporting is working. MCP also needs its own IAM and database
+gateway configuration; it is not enabled by installation.
 
 Choose an unused schema name, workspace name and non-conflicting application ID.
 INITIAL creates the schema; do not create an empty schema in advance.

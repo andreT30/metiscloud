@@ -9,8 +9,10 @@ alone does not produce results.
 ## Choose a reporting scope
 
 Open **Analysis → Cost intelligence** and select one billing account and currency,
-with an optional exact named workload. Your current workload permissions still
-apply. Forecast is the default view; choose Changes or Anomalies for those tasks.
+with an optional exact named workload. In a parent/child organization installation,
+**All active accounts** and one currency select **All organization tenancies**.
+An individual account never receives the organization total. Your current access
+still applies. Forecast is the default view; choose Changes or Anomalies for those tasks.
 
 Advanced filters, individual resource selections, Cloud Advisor's resource-cost
 context and combined workload scopes are not supported by these saved results.
@@ -46,13 +48,21 @@ saved estimates of future normalized report cost, not invoices or credit balance
 Rest of month begins tomorrow and ends on the current UTC month's final day.
 On that final day, there are no remaining future days and the result is unavailable.
 
-The daily chart distinguishes recorded costs from future estimates. Recent
-unsettled days and missing observations remain gaps. Monthly view offers
+The daily chart distinguishes settled costs, recent estimates pending actuals,
+and future predictions. Recent estimates are labelled and do not change the saved
+future-period total, scenarios or exports. Missing observations or estimates remain
+gaps, never zero. Monthly view offers
 **730-hour equivalent** for rate comparison or **Calendar total** for saved calendar
 amounts. A 730-hour equivalent scales the known amount by its represented hours;
 it is not a recalculated bill. Partial months remain partial even after scaling.
 Spend cards, future-period totals, daily predictions and scenarios retain their
 calendar amounts.
+
+Home's **Forecast cost → This month** is a whole-month outlook: settled actuals
+plus saved estimates for the remaining dates. It is different from the strictly
+future **Rest of month** period in Analysis. A missing required day makes the
+whole-month projection unavailable. Home identifies an overnight result retained
+from the previous day instead of presenting it as freshly calculated.
 
 Expand **Model details and limitations** for the selected method, training dates
 and diagnostics. Forecasts use up to 13 active calendar months of eligible
@@ -113,36 +123,45 @@ data, train models, publish results or enable jobs. Successful exit means the
 report ran; inspect each section. Runtime and scheduled execution can remain
 UNVERIFIED. NOT_CONFIGURED, BLOCKED and UNAVAILABLE require investigation.
 
-Configure the intended account/currency scopes and methods explicitly through
-the schema-owner configuration APIs:
+Use the managed workflow rather than configuring model policies in SQL:
 
-| API | Configuration responsibility |
-| --- | --- |
-| `MC_COST_INTEL_DATA_PKG.CREATE_SCOPE` | Exact billing account, currency and optional named-workload membership; retain the returned scope ID. |
-| `MC_COST_INTEL_OML_PKG.CONFIGURE_POLICY` | One reviewed method policy for each of `MONTH_END`, `MONTH_3`, `MONTH_6` and `DAY_30`. Supply retrospective selection evidence with provenance `RETROSPECTIVE_OPERATOR_EVIDENCE`, a `selectionReason` and an `evidenceReference`. Commit configuration deliberately. |
+1. As an application administrator, open **Application Configuration → Forecasts
+   and insights**, or select **Open forecast setup** on Home.
+2. Select **Set up forecasts** and review the discovered targets. Standalone
+   targets are account/currency pairs. Organization targets cover ingested
+   organization tenancies in one currency; currencies are never added together.
+3. Read the confirmation. Setup replaces covered account-level forecasting
+   choices through managed background work. Workload-specific choices remain
+   separate, and existing results stay available until replacements succeed.
+4. Select **Enable recurring refresh after verified setup work succeeds** only
+   when you approve recurring work. Leaving it unchecked preserves existing
+   schedule choices; it does not necessarily turn an existing schedule off.
+5. Follow **Accounts and currencies** and **Results and background activity**.
+   Leaving the page does not stop saved work. Use **Check status** on return.
 
-Supported method codes are `DAILY_GLM`, `DAILY_XGB_AR`, `ESM_SIMPLE` and
-`ESM_WEEKLY_ADD`. ESM is restricted to `MONTH_END` and requires a `DAILY_GLM`
-bridge fallback. Select methods from reviewed evidence for the intended data,
-not simply to clear an unavailable message. Account identifiers, memberships,
-policies and evidence belong to the target and are not supplied as demo seeds.
+**Currency awaiting data** or **Waiting for data** means usable input is missing;
+it is not a zero forecast. **Partially completed** preserves successful targets.
+Use **Retry unfinished setup** for eligible remaining work. After completion,
+**Refresh forecasts** explicitly starts fresh background work. Ordinary report
+Refresh still reads saved results only. If a submission response is uncertain,
+use **Check saved request** before submitting another operation.
 
-Forecast training needs at least 64 valid observations; lagged methods need
-complete feature rows, and statistical review needs eligible earlier training
-history separate from its assessment days. A row count alone does not prove
-readiness. Check normalized history and reporting coverage first.
+Managed forecasts select methods for each currency and horizon, using the
+available historical comparisons. A daily-average fallback may be appropriate
+when comparable history is thin or a trend offers little improvement. Read the
+selected method and limitations; managed selection does not guarantee accuracy.
 
-After separate authorization, a DBA can run
-`MC_COST_INTEL_WORKER_PKG.RUN_OML_SCOPE` for one selected scope from a fresh direct
-owner session with no existing transaction. It commits its capture, build and
-publication phases; a later rollback cannot undo them. Verify saved results for
-that scope and both allowed and denied user access before recurring activation.
+**Pause recurring refresh** stops future managed refreshes. Already queued work
+and independent workload schedules can continue. Approved organization refreshes
+rediscover same-organization members and currencies; each currency still needs
+usable data and verified work. Check effective scope activation as well as job
+state: a running shared Scheduler job alone does not activate account forecasts.
+Use this workspace for forecasting activation, not generic Scheduler controls.
 
-The **Cost Intelligence** job starts disabled. Its supplied action processes at
-most two configured scopes per run, not necessarily the two you intend to check.
-Review its scope selection, daily schedule and first actual Scheduler execution
-before relying on it. Installation, UPDATE and the read-only report do not
-activate this job or notification delivery.
+Verify saved results with both privileged and restricted users. Installation,
+UPDATE and the read-only report do not start forecast setup or enable new
+recurring forecasting. Statistical reviews and notification delivery retain
+their separate evidence and activation requirements.
 
 Use [Administration](administration.md#schedules-and-running-jobs) for schedule
 controls and [Troubleshooting](troubleshooting.md#cost-intelligence-is-unavailable)

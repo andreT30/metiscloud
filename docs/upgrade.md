@@ -11,6 +11,11 @@ manually. The full release ZIP alone is not a compatibility transition.
 
 ## Before changing the target
 
+Release **26.12.21.04 requires APEX 26.2.2 or later**. Check the hosting database's
+APEX engine, not only the installed MetisCloud application version. Upgrade that
+platform first if necessary. Use the supplied current installer; do not bypass
+a compatibility rejection or attempt to import the bundle's APEX export into 26.1.
+
 1. Read the [changelog](../CHANGELOG.md).
 2. Have the DBA prepare a recoverable [schema backup](backup-and-recovery.md).
 3. Verify the bundle against its supplied checksum, obtained from a trusted source.
@@ -132,11 +137,17 @@ results, load monitoring and intended job states. Existing scheduler states are
 retained and new application jobs remain disabled; review them before resuming
 maintenance-paused schedules. Test optional AI/email separately when enabled.
 
-For **26.11.02.01**, run the read-only Cost Intelligence readiness report and
-review the new disabled job, target scope/method configuration and eligible
-history. Training and scheduled activation are separate authorized operations.
-Verify saved results with an Administrator and a restricted User. Follow
-[Cost Intelligence](cost-intelligence.md#prepare-and-operate-cost-intelligence).
+For **26.12.21.04**, verify the new navigation and known reporting scopes with an
+Administrator and a restricted User. Review **Forecasts and insights** for missing
+setup or retained results; updating does not start managed setup or grant recurring
+activation. Check nightly cycle/attempt history, the current Scheduler state and
+any configured external connections. Previously saved schedules must be reviewed,
+not assumed disabled by UPDATE. Follow [Cost Intelligence](cost-intelligence.md#prepare-and-operate-cost-intelligence)
+and [Connected OCI tenancies](oci-connections.md).
+
+If enabling the new MCP route, complete its independent identity, dataset-approval
+and query-activation workflow first. An existing working browser bot is not an
+MCP access test. See [MCP administration](mcp.md).
 
 Review Bot parameters and semantic readiness after the seed step. Test a known
 question, an out-of-scope request and a restricted user's access. Check that

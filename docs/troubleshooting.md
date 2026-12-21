@@ -42,6 +42,10 @@ with the original journal and ADMIN connection, and review what it removed.
 
 ## UPDATE stops
 
+For this release, confirm the hosting APEX engine is at least 26.2.2. A newer
+MetisCloud application version cannot compensate for an older APEX engine.
+Upgrade the platform before retrying; do not edit the supplied export header.
+
 An unsupported engine requires supported migration instructions. Revision,
 lineage and unowned-object conflicts require investigation, not a forced update.
 A missing privilege requires a separately reviewed DBA action. Use the exact
@@ -116,17 +120,33 @@ See [Cloud Advisor](usage.md#cloud-advisor) for estimate and download limits.
 
 ## Cost Intelligence is unavailable
 
-Confirm one exact account/currency and, optionally, a named workload. Advanced
+Confirm one exact account/currency or configured organization/currency scope,
+and, optionally, a named workload. Advanced
 filters, resource selections, Advisor cost context and workload unions are not
 supported by saved Cost Intelligence results. Use the exact saved comparison
 period or **Latest saved comparison**; do not silently widen reporting scope.
 
-Ask the DBA to run the installer's read-only **OML_READINESS** report as the
-application owner. Check configured scopes and all four horizon policies, mining
-privileges, eligible history, successful saved publication and job state. The
-new job starts disabled; installation and page Refresh do not create forecasts.
+Open **Forecasts and insights** and inspect discovered targets, background work
+and saved results. **Waiting for data** and partially completed setup are not zero
+forecasts. Use **Check status** or **Check saved request** after an uncertain
+submission; use **Retry unfinished setup** only when offered. For database
+prerequisites, have the DBA run **OML_READINESS** as the application owner. Check
+effective scope activation as well as job state. Installation and page Refresh do not create forecasts.
 Partial assessment or unknown coverage is not zero cost or zero anomalies.
 See [Cost Intelligence](cost-intelligence.md).
+
+## An external connection or MCP query fails
+
+For an OCI connection, inspect its current capability tests, selected credential,
+realm, home region, resolved endpoint and recorded error. Re-test edited settings.
+FOCUS object listing and content reading need separate verification. See
+[Connected OCI tenancies](oci-connections.md).
+
+For MCP, distinguish authorization, dataset listing, query admission and execution.
+Verify the IAM-mapped login, linked MetisCloud SSO identity, current dataset approval,
+policy and worker state. Check the original request reference in **MCP Status**
+before resubmitting a lost reply. No recent recorded activity is not a live health
+check. See [MCP administration](mcp.md).
 
 ## Assistant or spreadsheet functions fail
 

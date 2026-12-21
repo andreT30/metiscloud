@@ -77,10 +77,22 @@ See [Cloud Advisor](usage.md#cloud-advisor).
 
 ## Why are Cost Intelligence forecasts or anomaly counts unavailable?
 
-They need configured exact scopes, eligible history and saved background results,
+They need managed setup, eligible history and saved background results,
 separately from installation and ordinary reports. Unsupported filters are not
 silently ignored. Refresh reads existing results and does not train a model.
 See [Cost Intelligence](cost-intelligence.md) for readiness and interpretation.
+
+## Can I collect from another OCI tenancy?
+
+Yes. Administrators can configure separately authenticated OC1 commercial or OC19
+connections, verify the required capabilities and enable collection. Billing-feed
+coverage is configured independently. Follow [Connected OCI tenancies](oci-connections.md).
+
+## Is shared MCP enabled after installation?
+
+No. It needs a target-specific IAM/database gateway, verified identity links,
+dataset approvals and explicit query/worker activation. It is not a way to bypass
+workload restrictions. See [MCP administration](mcp.md).
 
 ## Why does an alert remain after I read it?
 

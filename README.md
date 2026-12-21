@@ -35,6 +35,7 @@ September 2026; current guides and in-app help take precedence over older labels
 - Investigate cost and usage by service, compartment, workload, resource and period.
 - Track subscription credits, spending trends, forecasts and workload budgets.
 - Compare saved cost changes, review future cost estimates and investigate unusual spending.
+- Configure managed forecasts for individual accounts or organization tenancies by currency.
 - Explore OCI inventory, tags, compartment hierarchies and resource relationships.
 - Review OCI service limits, utilization and available quantities as an administrator.
 - Explore saved Cloud Advisor recommendations and follow their resource and cost evidence.
@@ -42,6 +43,8 @@ September 2026; current guides and in-app help take precedence over older labels
 - Review collected availability metrics with their coverage and freshness limits.
 - Ask questions of approved datasets or reference files through the optional Bot.
 - Manage user access, data loads, schedules and operational diagnostics.
+- Onboard external OCI tenancies, manage signing credentials and control separate billing feeds.
+- Connect approved analytical datasets to an optional shared MCP endpoint.
 
 Pages and data depend on each user's role and workload assignments. Reporting
 supports operational analysis; validate important financial conclusions against
@@ -80,6 +83,7 @@ Start at the [documentation guide](docs/README.md) for an ordered reading path.
 | Find a page or learn its controls | [Page overview and in-app help](docs/pages-and-help.md) |
 | Analyse costs and use reports | [User guide](docs/usage.md) |
 | Operate and maintain the application | [Administration](docs/administration.md) and [assistant administration](docs/assistant-administration.md) |
+| Connect external tenancies or approved MCP clients | [OCI connections](docs/oci-connections.md) and [MCP administration](docs/mcp.md) |
 | Update, restore or remove an installation | [Upgrade](docs/upgrade.md), [backup and recovery](docs/backup-and-recovery.md), [removal](docs/recovery-and-removal.md) |
 | Resolve a problem | [FAQ](docs/faq.md) and [troubleshooting](docs/troubleshooting.md) |
 
@@ -91,6 +95,11 @@ definitions needed for installation are packaged inside the bundle; the private
 development repository, deployment credentials and runtime data are not included.
 
 [VERSION](VERSION) identifies the bundled application version.
+If the maintainer provides a versioned GitHub Release ZIP, it is an optional
+download of the same reviewed bundle bytes, not a different installer format.
+Use the matching checksum and current standalone installer. Automated release
+polling, background preparation and its administrator approval UI are not
+available in this release; publishing a release does not enable automatic updates.
 [CHANGELOG.md](CHANGELOG.md) records distribution changes, starting with the
 first public baseline. Verify [reporting](docs/configuration.md#verify-the-first-load)
 and [user access](docs/configuration.md#give-other-users-access) before admitting users.

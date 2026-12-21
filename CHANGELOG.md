@@ -4,6 +4,47 @@ Public distribution changes start with this baseline. See [VERSION](VERSION)
 for the bundled application version and the [upgrade guide](docs/upgrade.md)
 before updating an installation.
 
+## 26.12.21.04 - Connected tenancies and managed forecasts
+
+### Added
+
+- OCI connection onboarding for commercial and OC19 sovereign tenancies, with
+  per-capability tests and independently enabled collection.
+- **Credentials Management** for creating, registering and rotating OCI signing
+  credentials, and **FOCUS report sources** for managing billing feeds separately
+  from inventory connections.
+- Guided **Forecasts and insights** setup, background progress and retry controls,
+  and optional recurring refresh. Organization forecasts group ingested tenancies
+  by currency without combining currencies.
+- Shared MCP access to approved analytical datasets, with **MCP Settings** for
+  policy and dataset approvals and **MCP Status** for request and usage inspection.
+- Administrator **Regression Tests** for saved question suites, repeated
+  conversations, model comparisons and result inspection.
+- Browser-saved inventory views and expandable compartment/resource topology
+  diagrams with searchable relationship results.
+
+### Modified
+
+- Refreshed application navigation, page layouts, themes, date controls and
+  dialogs, with configuration areas available as individual destinations.
+- Home includes a subscription carousel and a whole-month forecast combining
+  settled costs with clearly identified estimates.
+- Forecast views distinguish settled actuals, recent estimates and future
+  predictions, with managed method selection for each horizon.
+- Nightly refresh monitoring groups work by tenancy, connection and capability,
+  with separate attempt histories and logs.
+- Analytical conversations provide structured summaries with evidence and
+  answer inspection, and retain request status for interrupted connections.
+
+### Documentation
+
+- Updated installation and upgrade requirements for APEX 26.2.2.
+- Added connected-tenancy and MCP administration guides; updated forecasting,
+  navigation, security and assistant guidance.
+
+Review [Upgrade](docs/upgrade.md) before applying this release. New connections,
+forecast setup and MCP query access require explicit target configuration.
+
 ## 26.11.02.01 - Cost Intelligence
 
 ### Added
