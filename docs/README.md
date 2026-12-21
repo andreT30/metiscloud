@@ -49,6 +49,8 @@ administration and upgrade guides give the steps and checks.
 ## Release and project information
 
 - [Version](../VERSION) and [changelog](../CHANGELOG.md).
+- [Stable update announcements](release-channel.md), for release maintainers;
+  target-side prepared updates remain under development.
 - [License](../LICENSE), [third-party notices](../THIRD_PARTY_NOTICES.md),
   [vulnerability reporting](../SECURITY.md) and [contributing](../CONTRIBUTING.md).
 
