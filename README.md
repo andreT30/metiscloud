@@ -97,9 +97,10 @@ development repository, deployment credentials and runtime data are not included
 [VERSION](VERSION) identifies the bundled application version.
 If the maintainer provides a versioned GitHub Release ZIP, it is an optional
 download of the same reviewed bundle bytes, not a different installer format.
-Use the matching checksum and current standalone installer. Automated release
-polling, background preparation and its administrator approval UI are not
-available in this release; publishing a release does not enable automatic updates.
+Use the matching checksum and current standalone installer. Prepared release
+checks, background preparation and administrator approval controls are included as a preview. Discovery starts disabled and requires
+target configuration and verification; publishing a release does not enable
+automatic updates. See [Upgrade](docs/upgrade.md#prepared-update-preview).
 [CHANGELOG.md](CHANGELOG.md) records distribution changes, starting with the
 first public baseline. Verify [reporting](docs/configuration.md#verify-the-first-load)
 and [user access](docs/configuration.md#give-other-users-access) before admitting users.

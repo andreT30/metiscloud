@@ -15,6 +15,7 @@ usage() {
   echo "Uninstall apply: replace --dry-run with --confirm-drop-schema OWNER --acknowledge-data-loss (permanently deletes target data)"
   echo "INITIAL requires --journal-directory NEW_ABSOLUTE_PRIVATE_PATH for real runs."
   echo "INITIAL prompts for the application administrator's password and email address during preparation."
+  echo "INITIAL grants scoped GitHub HTTPS by default; use --skip-github-https to omit it. Discovery stays disabled."
   echo "INITIAL: --database-mode NEW|EXISTING (prompted if omitted; NEW authorizes prerequisite configuration, EXISTING requires separate approval)."
   echo "New workspaces: --workspace-admin USERNAME (prompted if omitted), separate from --first-admin. Builder authentication is detected; external identity passwords are never requested."
   echo "Usage: $0 --bundle FILE --mode INITIAL|UPDATE [--interactive] [--apply-missing-grants --admin-connection NAME] [INITIAL: --admin-connection NAME --target-connection-name NAME --schema OWNER --workspace NAME --workspace-mode CREATE|EXISTING --first-admin USERNAME [--target-app-id ID] --apex-offset AUTO|NUMBER [--default-tablespace NAME] [--temporary-tablespace NAME] --confirm-create-schema OWNER [--environment-prerequisites SQL_FILE]] [UPDATE: --connection TARGET_SQLCL_SAVED_CONNECTION] [--dry-run]"
@@ -52,6 +53,7 @@ target_id=""; apex_offset=""; apex_offset_supplied="N"; admin_connection=""; tar
 schema=""; prerequisites=""; confirm=""; data_ts="DATA"; temp_ts="TEMP"; first_admin=""
 workspace_admin=""
 database_mode=""
+initial_skip_github_https=N
 confirm_drop_schema=""; acknowledge_data_loss=N
 interactive="N"; dry="N"; apply_missing_grants="N"
 while (($#)); do
@@ -85,6 +87,7 @@ while (($#)); do
     --acknowledge-data-loss) acknowledge_data_loss=Y; shift ;;
     --interactive) interactive="Y"; shift ;;
     --apply-missing-grants) apply_missing_grants="Y"; shift ;;
+    --skip-github-https) initial_skip_github_https=Y; shift ;;
     --dry-run) dry="Y"; shift ;;
     -h|--help) usage; exit 0 ;;
     *) usage; exit 2 ;;
@@ -119,6 +122,7 @@ fi
 mode="$(printf '%s' "$mode" | tr '[:lower:]' '[:upper:]')"
 workspace_mode="$(printf '%s' "$workspace_mode" | tr '[:lower:]' '[:upper:]')"
 [[ -z "$database_mode" || "$mode" == INITIAL ]] || fail '--database-mode is INITIAL-only'
+[[ "$initial_skip_github_https" == N || "$mode" == INITIAL ]] || fail '--skip-github-https is INITIAL-only'
 database_mode="$(printf '%s' "$database_mode" | tr '[:lower:]' '[:upper:]')"
 [[ -z "$database_mode" || "$database_mode" =~ ^(NEW|EXISTING)$ ]] || fail '--database-mode must be NEW or EXISTING'
 [[ "$mode" == UNINSTALL || ( -z "$confirm_drop_schema" && "$acknowledge_data_loss" == N ) ]] || fail 'Uninstall confirmation options require --mode UNINSTALL'
@@ -578,6 +582,26 @@ MC_EXPECTED_PLAN
   }
   MC_BUNDLE_SHA256="$(mc_bundle_sha256_file "$MC_BUNDLE_INPUT_ABS")" || return 1
   return 0
+}
+mc_prepared_update_https_sql() {
+cat <<'MC_GITHUB_HTTPS_SQL'
+-- Run as DBA, with :target_schema bound to the opted-in application owner.
+-- Hostnames are deliberately exact; no wildcard or non-HTTPS port is granted.
+whenever sqlerror exit failure rollback
+set define off
+declare
+  principal_ varchar2(128):=dbms_assert.schema_name(upper(trim(:target_schema)));
+begin
+  for h in (select column_value hostname from table(sys.odcivarchar2list(
+    'raw.githubusercontent.com','api.github.com','release-assets.githubusercontent.com'))) loop
+    dbms_network_acl_admin.append_host_ace(host=>h.hostname,lower_port=>443,upper_port=>443,
+      ace=>xs$ace_type(privilege_list=>xs$name_list('http'),principal_name=>principal_,
+        principal_type=>xs_acl.ptype_db));
+  end loop;
+end;
+/
+commit;
+MC_GITHUB_HTTPS_SQL
 }
 # NEW is the operator's authorization to configure database prerequisites.
 # EXISTING requires separate approval for missing database-wide settings.
@@ -1057,6 +1081,11 @@ set define off
 begin
   merge into app_config t using (select 'APEX_APP_ID' k, '$target_id' v from dual) s on (t.config_key=s.k) when matched then update set t.config_value=s.v when not matched then insert (config_key,config_value) values (s.k,s.v);
   merge into app_config t using (select 'APEX_WORKSPACE_NAME' k, '$target_workspace' v from dual) s on (t.config_key=s.k) when matched then update set t.config_value=s.v when not matched then insert (config_key,config_value) values (s.k,s.v);
+  merge into app_config t using (select 'MC_SOURCE_ROLE' k from dual) s on (t.config_key=s.k) when not matched then insert (config_key,config_value) values (s.k,'TARGET');
+  if '${initial_skip_github_https:-N}'='Y' then
+    merge into app_config t using (select 'MC_GITHUB_UPDATES_ENABLED' k from dual) s on (t.config_key=s.k)
+      when not matched then insert (config_key,config_value) values (s.k,'N');
+  end if;
   commit;
 end;
 /
@@ -1571,6 +1600,39 @@ end;
 SQL
 }
 
+initial_github_acl_apply() {
+  [[ "${initial_skip_github_https:-N}" == N && "$dry" == N ]] || return 0
+  local script="$tmp/initial-github-https.sql" output="$tmp/initial-github-https.out"
+  local owner_id
+  owner_id="$(sed -n 's/^SCHEMA|//p' "$journal_directory/events" | tail -1)"
+  [[ "$owner_id" =~ ^[0-9]+$ && "$schema" =~ ^[A-Z][A-Z0-9_\$#]{0,127}$ ]] || return 1
+  {
+    cat <<SQL
+whenever sqlerror exit failure rollback
+whenever oserror exit failure rollback
+set define off
+set echo off
+variable target_schema varchar2(128)
+declare n number;
+begin
+  select count(*) into n from dba_users where username='$schema' and user_id=$owner_id;
+  if user<>'ADMIN' or n<>1 then
+    raise_application_error(-20080,'Cannot confirm ownership of the new schema for GitHub HTTPS.');
+  end if;
+  :target_schema:='$schema';
+end;
+/
+SQL
+    mc_prepared_update_https_sql
+    printf '%s\n' 'prompt MC_GITHUB_HTTPS_ACL_OK' 'exit success rollback'
+  } > "$script"
+  initial_event GITHUB_ACL_INTENT || return 1
+  run_sqlcl_capture "GitHub HTTPS access" "$admin_connection" "$script" "GitHub HTTPS access" "$output" || return 1
+  grep -Fxq MC_GITHUB_HTTPS_ACL_OK "$output" || return 1
+  initial_event GITHUB_ACL_ADDED || return 1
+  echo "GitHub HTTPS access granted for $schema. Prepared updates remain disabled."
+}
+
 initial_provision() {
   initial_database_choice || fail 'Database selection was not completed'
   if [[ "$dry" == Y ]]; then
@@ -1578,6 +1640,9 @@ initial_provision() {
     echo "DRY-RUN: would create empty schema $schema with schema-only rights, apply prerequisites authorized by database mode or approval, map $workspace and clone $admin_connection as $target_connection."
     echo 'DRY-RUN: would detect Builder authentication and bootstrap a separate administrator only for a newly created workspace; no SSO password is collected.'
     echo 'DRY-RUN: would inspect DEFAULT password lifetime and optionally ask to disable expiry for all accounts using that profile (default No, including NEW).'
+    if [[ "${initial_skip_github_https:-N}" == N ]]; then
+      echo "DRY-RUN: would grant $schema HTTPS on port 443 to the three approved GitHub hosts; discovery stays disabled."
+    fi
     if [[ "$database_mode" == NEW ]]; then
       echo 'DRY-RUN: NEW would automatically configure missing indexing/resource principal, including an enable/disable/re-enable cycle for an uninitialized resource principal. No database-occupancy check or additional prerequisite approval is required.'
     else
@@ -1640,6 +1705,13 @@ begin
   -- Shared prerequisites are authorized by NEW or separately approved for EXISTING after collision checks.
   select count(*) into n from all_users where username='$schema';
   if n<>0 then raise_application_error(-20080,'Refusing INITIAL: target schema already exists.'); end if;
+  if '${initial_skip_github_https:-N}'='N' then
+    select count(*) into n from dba_host_aces
+      where principal='$schema' and principal_type='DATABASE' and privilege='HTTP'
+        and lower_port=443 and upper_port=443
+        and host in ('raw.githubusercontent.com','api.github.com','release-assets.githubusercontent.com');
+    if n<>0 then raise_application_error(-20080,'Existing GitHub HTTPS ACL entries for the proposed schema require DBA review.'); end if;
+  end if;
   select count(*) into n from apex_applications where application_id=$target_id;
   if n<>0 then raise_application_error(-20080,'Refusing INITIAL: application ID already exists in this database.'); end if;
   ws:=apex_util.find_security_group_id(p_workspace=>'$workspace');
@@ -1711,6 +1783,7 @@ SQL
     initial_index_change ADD || fail 'Target indexing enrollment failed; preserve the journal for recovery'
   fi
   run_sqlcl_capture "schema rights" "$admin_connection" "$admin_rights_script" "target_admin_schema_rights.sql" "$tmp/schema-rights.out" "$schema"
+  initial_github_acl_apply || fail 'GitHub HTTPS grants could not be confirmed; inspect the installation journal'
   cat > "$tmp/workspace-apply.sql" <<SQL
 whenever oserror exit failure rollback
 whenever sqlerror exit sql.sqlcode rollback
@@ -2621,6 +2694,8 @@ initial_cleanup_owned() {
   if grep -qx INDEX_ADDED "$journal_directory/events" && ! grep -qx INDEX_REMOVED "$journal_directory/events"; then
     initial_index_change REMOVE || { echo 'RECOVERY_REQUIRED: target indexing removal unconfirmed; owned schema retained.' >&2; return 1; }
   fi
+  local github_acl_intent=N
+  if grep -qx GITHUB_ACL_INTENT "$journal_directory/events"; then github_acl_intent=Y; fi
   cat > "$tmp/initial-cleanup.sql" <<SQL
 whenever sqlerror exit failure rollback
 whenever oserror exit failure rollback
@@ -2706,6 +2781,16 @@ begin
    select count(*) into n from dba_tab_privs where owner='ADMIN' and table_name='OCI\$RESOURCE_PRINCIPAL' and grantee='$schema' and privilege='EXECUTE';
    if n>0 then dbms_cloud_admin.disable_resource_principal(username=>'$schema'); end if;
    verify_schema;
+   if '$github_acl_intent'='Y' then
+     for r in (select distinct host from dba_host_aces
+        where principal='$schema' and principal_type='DATABASE' and privilege='HTTP'
+          and grant_type='GRANT' and lower_port=443 and upper_port=443
+          and host in ('raw.githubusercontent.com','api.github.com','release-assets.githubusercontent.com')) loop
+       dbms_network_acl_admin.remove_host_ace(host=>r.host,lower_port=>443,upper_port=>443,
+         ace=>xs\$ace_type(privilege_list=>xs\$name_list('http'),principal_name=>'$schema',
+           principal_type=>xs_acl.ptype_db));
+     end loop;
+   end if;
    execute immediate 'drop user "$schema" cascade';
  end if;
  dbms_output.put_line('MC_CLEANUP_DB_OK');
@@ -9380,6 +9465,8 @@ set define off
 declare n number;begin
  select count(*) into n from user_objects where object_name='MC_CI_CONFIG_INSTALL_PKG' and object_type='PACKAGE';
  if n=1 then execute immediate 'begin mc_ci_config_install_pkg.finish;end;';end if;
+ select count(*) into n from user_objects where object_name='MC_PREPARED_UPDATE_PKG' and object_type='PACKAGE';
+ if n=1 then execute immediate 'begin mc_prepared_update_pkg.ensure_schedule;end;';end if;
 end;
 /
 exit success
@@ -9400,6 +9487,6 @@ else
   echo 'Installation completed.'
 fi
 if [[ "$dry" == N ]]; then
-  echo 'Application schedules remain disabled. Internal deployment recovery monitoring is enabled.'
+  echo 'Ingestion schedules remain disabled. Internal deployment recovery monitoring is enabled. Releases supporting GitHub discovery schedule checks only; applying a release still requires approval.'
   echo "Sign in to application $target_id as $first_admin using the local application password, then complete the configuration wizard."
 fi

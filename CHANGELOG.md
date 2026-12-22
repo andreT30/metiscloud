@@ -4,6 +4,27 @@ Public distribution changes start with this baseline. See [VERSION](VERSION)
 for the bundled application version and the [upgrade guide](docs/upgrade.md)
 before updating an installation.
 
+## 26.12.22.03 - Prepared update preview
+
+### Added
+
+- Administrator preview of prepared GitHub updates, including signed release
+  discovery, preparation status, diagnostics and separate manager/application
+  approval controls in Import & Deploy. Discovery starts disabled; complete
+  target configuration and verification before enabling it.
+
+### Modified
+
+- INITIAL prepares scoped outbound GitHub HTTPS access by default, with
+  `--skip-github-https` available when that access is not wanted.
+
+### Documentation
+
+- Clarified prepared-update preview status and the INITIAL networking option.
+
+Review [Upgrade](docs/upgrade.md) before applying this release. Manual upload and
+CLI UPDATE remain available independently of GitHub discovery.
+
 ## 26.12.21.04 - Connected tenancies and managed forecasts
 
 ### Added

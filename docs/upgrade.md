@@ -11,7 +11,7 @@ manually. The full release ZIP alone is not a compatibility transition.
 
 ## Before changing the target
 
-Release **26.12.21.04 requires APEX 26.2.2 or later**. Check the hosting database's
+Release **26.12.22.03 requires APEX 26.2.2 or later**. Check the hosting database's
 APEX engine, not only the installed MetisCloud application version. Upgrade that
 platform first if necessary. Use the supplied current installer; do not bypass
 a compatibility rejection or attempt to import the bundle's APEX export into 26.1.
@@ -161,3 +161,24 @@ failed object, inspect receipts/current state, and have the DBA approve any retr
 A blocked historical run does not resume automatically through the new route.
 Installing an older ZIP is not rollback. Use [Backup and recovery](backup-and-recovery.md)
 when safe reconciliation cannot be established.
+
+## Prepared-update preview
+
+Release 26.12.22.03 includes administrator controls for signed GitHub release
+checks and preparation in Import & Deploy. Treat this workflow as a preview until
+it has been verified on your supported starting baseline. Discovery starts
+disabled. Installing a bundle or publishing a channel announcement does not opt
+an environment into it.
+
+A target needs the approved repository/channel, trusted public signing key,
+compatible updater and outbound HTTPS access. The announcement's minimum version
+is an eligibility floor; it does not replace protocol or platform checks. Initial
+network grants alone do not configure trust or enable discovery. Existing targets
+need their DBA to review the required outbound access separately.
+
+Preparation is separate from deployment. An administrator reviews the candidate,
+its prerequisites and plan before approving the applicable manager/application
+phase. Arrange the normal schema backup and maintenance window. Keep manual
+bundle upload or CLI UPDATE available if discovery is disabled or GitHub cannot
+be reached. Verify release discovery, blocked prerequisites and approval/recovery
+behavior on a disposable target before enabling production discovery.

@@ -455,6 +455,14 @@ APEX; it cannot prove OCI access or database compilation.
 
 ### INITIAL command options
 
+INITIAL grants the target schema HTTPS access on port 443 to
+`raw.githubusercontent.com`, `api.github.com` and
+`release-assets.githubusercontent.com` by default. To omit these grants, pass
+`--skip-github-https` (INITIAL only). These scoped grants support the optional
+[prepared-update preview](upgrade.md#prepared-update-preview); discovery remains
+disabled and signing trust must be configured separately. UPDATE does not add
+these INITIAL grants to existing installations.
+
 The following settings must be supplied on the command line when you omit
 `--interactive`. In guided mode, missing values are requested at prompts.
 The journal is required for a real installation, but may be omitted for a preview.

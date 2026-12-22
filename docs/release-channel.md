@@ -1,11 +1,13 @@
 # Publish a stable update announcement
 
-This guide is for release maintainers. The planned prepared-update service reads
+This guide is for release maintainers. The prepared-update preview reads
 `updates/stable.json` from the GitHub repository's `main` branch. Publishing this
 file advertises an already published ZIP; it does not install that ZIP.
 
-Target polling, background preparation and administrator approval are still under
-development. This release does not provide that workflow. Continue to use the
+Target polling, background preparation and administrator approval are included
+as a preview in 26.12.22.03. Complete target configuration and verification
+before enabling discovery; see the
+[preview guidance](upgrade.md#prepared-update-preview). Continue to use the
 [manual upgrade guide](upgrade.md). Keep the root `bundle-app.zip`, its checksum
 and the standalone installer available for manual installations and updates.
 
@@ -16,7 +18,9 @@ The announcement must bind to repository `andret30/metiscloud` and channel
 publication host is GitHub; pushing `main` to GitLab does not create a separate
 GitLab update channel.
 
-The reviewed release asset is:
+The worked example below records the first published channel release. For each
+new release, substitute its verified version, actual ZIP asset ID, byte size and
+digest throughout; never reuse an old asset identity. The example asset is:
 
 | Field | Value |
 | --- | --- |
@@ -70,7 +74,8 @@ printf '%s  %s\n' \
   metiscloud-26.12.21.04.zip > "$CHANNEL_WORK/expected.sha256"
 (cd "$CHANNEL_WORK" && shasum -a 256 -c expected.sha256)
 wc -c < "$CHANNEL_WORK/metiscloud-26.12.21.04.zip"
-cmp bundle-app.zip "$CHANNEL_WORK/metiscloud-26.12.21.04.zip"
+git show v26.12.21.04:bundle-app.zip > "$CHANNEL_WORK/repository-bundle.zip"
+cmp "$CHANNEL_WORK/repository-bundle.zip" "$CHANNEL_WORK/metiscloud-26.12.21.04.zip"
 ```
 
 Confirm the API response has the ID, filename and size above, and that the checksum
