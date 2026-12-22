@@ -4,6 +4,15 @@ Public distribution changes start with this baseline. See [VERSION](VERSION)
 for the bundled application version and the [upgrade guide](docs/upgrade.md)
 before updating an installation.
 
+## 26.12.22.04 - Unified update diagnostics
+
+### Modified
+
+- Prepared-update diagnostics present a unified run history without a separate
+  diagnostics filter.
+
+Review [Upgrade](docs/upgrade.md) before applying this release.
+
 ## 26.12.22.03 - Prepared update preview
 
 ### Added
