@@ -4,6 +4,15 @@ Public distribution changes start with this baseline. See [VERSION](VERSION)
 for the bundled application version and the [upgrade guide](docs/upgrade.md)
 before updating an installation.
 
+## 26.12.22.05 - Update availability indicator
+
+### Modified
+
+- The green update-availability icon appears on its own row above the
+  notification bell.
+
+Review [Upgrade](docs/upgrade.md) before applying this release.
+
 ## 26.12.22.04 - Unified update diagnostics
 
 ### Modified
