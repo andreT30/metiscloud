@@ -4,6 +4,25 @@ Public distribution changes start with this baseline. See [VERSION](VERSION)
 for the bundled application version and the [upgrade guide](docs/upgrade.md)
 before updating an installation.
 
+## 26.12.23.05 - Auto Update
+
+### Modified
+
+- **Auto Update** replaces the GitHub updates tab. A single **Apply update**
+  action starts the reviewed manager and application work in the background,
+  with current-stage progress and run details.
+- Auto Update stops before applying application changes if the plan differs
+  from the approved review. Manual preparation remains available in **Upload ZIP**.
+- **View update log** includes expandable worker details and sanitized diagnostic
+  copy/download actions.
+
+### Documentation
+
+- Updated the upgrade guide for Auto Update approval, plan changes and manual
+  fallback.
+
+Review [Upgrade](docs/upgrade.md) before applying this release.
+
 ## 26.12.23.03 - Update workflows and Daily Cost filtering
 
 ### Added

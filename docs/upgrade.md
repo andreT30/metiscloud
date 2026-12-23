@@ -11,7 +11,7 @@ manually. The full release ZIP alone is not a compatibility transition.
 
 ## Before changing the target
 
-Release **26.12.23.03 requires APEX 26.2.2 or later**. Check the hosting database's
+Release **26.12.23.05 requires APEX 26.2.2 or later**. Check the hosting database's
 APEX engine, not only the installed MetisCloud application version. Upgrade that
 platform first if necessary. Use the supplied current installer; do not bypass
 a compatibility rejection or attempt to import the bundle's APEX export into 26.1.
@@ -177,25 +177,35 @@ network grants alone do not configure trust or enable discovery. Existing target
 need their DBA to review the required outbound access separately.
 
 Preparation is separate from deployment. An administrator reviews the candidate,
-its prerequisites and plan before approving the applicable manager/application
-phase. Arrange the normal schema backup and maintenance window. Keep manual
-bundle upload or CLI UPDATE available if discovery is disabled or GitHub cannot
+its prerequisites and plan before authorizing deployment. Arrange the normal
+schema backup and maintenance window. Keep manual bundle upload or CLI UPDATE available if discovery is disabled or GitHub cannot
 be reached. Verify release discovery, blocked prerequisites and approval/recovery
 behavior on a disposable target before enabling production discovery.
 
 ### Choose an update method
 
-In **Import / Update App**, use **GitHub updates** to inspect discovered releases
+In **Import / Update App**, use **Auto Update** to inspect discovered releases
 or **Upload ZIP** to inspect a supplied bundle manually. The green update icon
-above the notification bell opens GitHub updates. These paths keep their own
+above the notification bell opens Auto Update. These paths keep their own
 progress and run details; completed deployments from either method appear in
 **Runs**.
 
 For a discovered release, use **View plan details** to review manager, database
-and APEX changes. Approve the manager phase in your maintenance window, then
-review and confirm the application plan separately. Use **View GitHub update
-log** to inspect, copy or download sanitized diagnostics. Opening a tab or
-viewing a log does not approve an update.
+and APEX changes. During your maintenance window, select **Apply update** once.
+Manager preparation and the application update run in the background; follow the
+current stage and run ID on the tab. Opening a tab or viewing a log does not
+approve an update.
+
+If Auto Update cannot preview the application plan, use **Upload ZIP** to prepare
+the manager and review the plan before applying. If the application plan changes
+after approval, Auto Update stops before applying the application changes and
+reports whether manager preparation already completed. **Dismiss plan** closes
+unsubmitted work without undoing completed manager changes. Dismiss the stopped
+plan before starting a manual update; inspect its run details first.
+
+Use **View update log** to inspect, copy or download sanitized diagnostics. Open
+**Worker details** for additional information. Keep these records privately;
+review them before sharing any diagnostic material.
 
 Update approval is blocked while nightly data ingestion is running. Wait for it
 to finish, refresh the status and review the current plan before approving.
