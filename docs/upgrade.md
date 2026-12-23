@@ -11,7 +11,7 @@ manually. The full release ZIP alone is not a compatibility transition.
 
 ## Before changing the target
 
-Release **26.12.22.05 requires APEX 26.2.2 or later**. Check the hosting database's
+Release **26.12.23.03 requires APEX 26.2.2 or later**. Check the hosting database's
 APEX engine, not only the installed MetisCloud application version. Upgrade that
 platform first if necessary. Use the supplied current installer; do not bypass
 a compatibility rejection or attempt to import the bundle's APEX export into 26.1.
@@ -182,3 +182,22 @@ phase. Arrange the normal schema backup and maintenance window. Keep manual
 bundle upload or CLI UPDATE available if discovery is disabled or GitHub cannot
 be reached. Verify release discovery, blocked prerequisites and approval/recovery
 behavior on a disposable target before enabling production discovery.
+
+### Choose an update method
+
+In **Import / Update App**, use **GitHub updates** to inspect discovered releases
+or **Upload ZIP** to inspect a supplied bundle manually. The green update icon
+above the notification bell opens GitHub updates. These paths keep their own
+progress and run details; completed deployments from either method appear in
+**Runs**.
+
+For a discovered release, use **View plan details** to review manager, database
+and APEX changes. Approve the manager phase in your maintenance window, then
+review and confirm the application plan separately. Use **View GitHub update
+log** to inspect, copy or download sanitized diagnostics. Opening a tab or
+viewing a log does not approve an update.
+
+Update approval is blocked while nightly data ingestion is running. Wait for it
+to finish, refresh the status and review the current plan before approving.
+Do not stop ingestion or bypass the guard merely to start an update. Manual
+updates still require the maintenance and backup precautions in this guide.

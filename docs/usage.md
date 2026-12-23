@@ -58,6 +58,14 @@ configured. Select a summary to open its matching Cost Intelligence view in
 Analysis. These summaries are separate from credit balances and do not start
 model training when refreshed. See [Cost Intelligence](cost-intelligence.md).
 
+## Daily Cost: compartment filtering
+
+Use the compartment filter in **Daily Cost** to focus the report on the relevant
+compartments. Check the selected compartment scope when comparing results or
+investigating an unexpected total, and clear the filter to return to the broader
+view permitted by your access. A filter does not grant access to additional data.
+For detailed control behaviour, open the page's **?** help or Page Help Assistant.
+
 ## Analysis: investigate a change
 
 ![Analysis cost chart and pivot using approved demo data](media/analysis-cost-demo.jpg)

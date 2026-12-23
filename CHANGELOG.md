@@ -4,6 +4,26 @@ Public distribution changes start with this baseline. See [VERSION](VERSION)
 for the bundled application version and the [upgrade guide](docs/upgrade.md)
 before updating an installation.
 
+## 26.12.23.03 - Update workflows and Daily Cost filtering
+
+### Added
+
+- Compartment filtering in Daily Cost.
+
+### Modified
+
+- Separate **GitHub updates** and **Upload ZIP** tabs, with progress and details
+  for the selected update run.
+- Update approvals pause while nightly data ingestion is running and become
+  available after it finishes.
+
+### Documentation
+
+- Updated upgrade guidance for the separate update tabs and ingestion guard;
+  added Daily Cost filtering guidance.
+
+Review [Upgrade](docs/upgrade.md) before applying this release.
+
 ## 26.12.22.05 - Update availability indicator
 
 ### Modified
