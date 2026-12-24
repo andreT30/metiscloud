@@ -3,6 +3,11 @@
 Highlights of new features and general fixes. Read the [upgrade guide](docs/upgrade.md)
 before updating an installation.
 
+## 26.12.24.02
+
+- Month-to-date workload cost reporting on Home.
+- Bug fixes.
+
 ## 26.12.23.06
 
 - Bug fixes.

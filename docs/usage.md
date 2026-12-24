@@ -32,11 +32,18 @@ not historical reporting periods. Read the 7-day and 30-day consumption-rate
 forecasts separately; they can differ after a recent cost change. Remaining
 credits and estimated depletion are forecasts, not an invoice.
 
-The subscription cards and six completed months show the broader position.
-Top-workload charts group smaller workloads under Other. Select a workload to
-inspect its monthly or recent weekly pattern. The workload explorer starts with
-the last 30 days; completed months and rolling periods have different boundaries.
-Recent reporting stops two days before today.
+The subscription cards and completed-month charts show the broader position.
+**Largest workload shares** ranks the top five workloads across six completed
+calendar months and groups the rest as **Other workloads**. **Workload cost
+trend** defaults to 15 workloads, with the remaining workloads grouped as Other.
+It shows six completed months plus the current month to date when data is
+available. The MTD point contains actual costs through two calendar days before
+today; it is a partial period, not a workload forecast. Rankings and share
+percentages use completed months.
+
+Select a workload to inspect its monthly or recent weekly pattern. The workload
+explorer starts with the last 30 days; completed months and rolling periods have
+different boundaries. Recent reporting stops two days before today.
 
 CSV, PNG and PDF actions apply to their selected view. The extended Excel
 comparison includes totals and detail for its comparison frames; check those

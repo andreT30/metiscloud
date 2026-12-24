@@ -11,7 +11,7 @@ manually. The full release ZIP alone is not a compatibility transition.
 
 ## Before changing the target
 
-Release **26.12.23.06 requires APEX 26.2.2 or later**. Check the hosting database's
+Release **26.12.24.02 requires APEX 26.2.2 or later**. Check the hosting database's
 APEX engine, not only the installed MetisCloud application version. Upgrade that
 platform first if necessary. Use the supplied current installer; do not bypass
 a compatibility rejection or attempt to import the bundle's APEX export into 26.1.
